@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Riff Journal</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <!-- Auth Gate -->
+  <div id="auth-gate">
+    <h1>Riff Journal</h1>
+    <p>Enter password to continue</p>
+    <form id="auth-form">
+      <input type="password" id="password-input" placeholder="Password" autocomplete="current-password" />
+      <button type="submit">Enter</button>
+    </form>
+    <p id="auth-error"></p>
+  </div>
+
+  <!-- App -->
+  <div id="app">
+    <!-- Streak -->
+    <div class="streak-card">
+      <div class="streak-emoji">🔥</div>
+      <div class="streak-count" id="streak-count">0</div>
+      <div class="streak-label">day streak</div>
+    </div>
+
+    <!-- Stats -->
+    <div class="stats-row">
+      <div class="stat">
+        <div class="stat-value" id="longest-streak">0</div>
+        <div class="stat-label">longest streak</div>
+      </div>
+      <div class="stat">
+        <div class="stat-value" id="total-riffs">0</div>
+        <div class="stat-label">total riffs</div>
+      </div>
+      <div class="stat">
+        <div class="stat-value" id="total-minutes">0</div>
+        <div class="stat-label">minutes played</div>
+      </div>
+    </div>
+
+    <!-- This Week's Digest -->
+    <div class="digest-banner" id="digest-banner" style="display:none">
+      <button id="play-digest-btn" data-label="▶ Play this week's digest">▶ Play this week's digest</button>
+    </div>
+
+    <!-- This Week's Riffs -->
+    <div class="section-title">This week's riffs</div>
+    <div id="week-riffs">
+      <div class="loading">Loading...</div>
+    </div>
+
+    <!-- Nav -->
+    <nav>
+      <a href="/" class="active"><span class="nav-icon">🎸</span>Home</a>
+      <a href="/timeline"><span class="nav-icon">📋</span>Timeline</a>
+      <a href="/digests"><span class="nav-icon">📀</span>Digests</a>
+    </nav>
+  </div>
+
+  <script type="module">
+    import { initAuth } from '/js/auth.js';
+    import { getRiffUrl, getDigestUrl } from '/js/api.js';
+    import { playUrl, stopCurrent } from '/js/player.js';
+
+    initAuth((data) => {
+      const streaks = data.streaks || {};
+      const riffs = data.riffs || [];
+      const digests = data.digests || [];
+
+      // Streak
+      document.getElementById('streak-count').textContent = streaks.currentStreak || 0;
+      document.getElementById('longest-streak').textContent = streaks.longestStreak || 0;
+      document.getElementById('total-riffs').textContent = riffs.length;
+
+      // Total minutes
+      const totalSec = riffs.reduce((s, r) => s + (r.durationSeconds || 0), 0);
+      document.getElementById('total-minutes').textContent = Math.round(totalSec / 60);
+
+      // This week's riffs
+      const now = new Date();
+      const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      const weekRiffs = riffs.filter(r => new Date(r.recordedAt) >= weekAgo);
+
+      const container = document.getElementById('week-riffs');
+      if (weekRiffs.length === 0) {
+        container.innerHTML = '<div class="empty">No riffs this week yet.</div>';
+      } else {
+        container.innerHTML = weekRiffs.map(riff => `
+          <div class="riff-card">
+            <div class="riff-header">
+              <span class="riff-date">${formatDate(riff.recordedAt)}</span>
+              <button class="riff-play" data-filename="${riff.filename}" data-label="▶ ${riff.durationSeconds}s">▶ ${riff.durationSeconds}s</button>
+            </div>
+            ${riff.tags.length ? `<div class="riff-tags">${riff.tags.map(t => `<span class="tag">${t}</span>`).join('')}</div>` : ''}
+            ${riff.note ? `<div class="riff-note">${escapeHtml(riff.note)}</div>` : ''}
+          </div>
+        `).join('');
+
+        container.querySelectorAll('.riff-play').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const url = await getRiffUrl(btn.dataset.filename);
+            if (url) playUrl(url, btn);
+          });
+        });
+      }
+
+      // Latest digest
+      if (digests.length > 0) {
+        const latest = digests[digests.length - 1];
+        const latestDate = new Date(latest.createdAt || latest.weekOf);
+        // Show if digest is from this week
+        if (latestDate >= weekAgo) {
+          const banner = document.getElementById('digest-banner');
+          banner.style.display = 'block';
+          document.getElementById('play-digest-btn').addEventListener('click', async () => {
+            const filename = latest.s3Key.replace('digests/', '');
+            const url = await getDigestUrl(filename);
+            if (url) playUrl(url, document.getElementById('play-digest-btn'));
+          });
+        }
+      }
+    });
+
+    function formatDate(iso) {
+      const d = new Date(iso);
+      return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+  </script>
+</body>
+</html>

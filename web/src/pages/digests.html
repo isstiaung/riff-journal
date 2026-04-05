@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Digests — Riff Journal</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <!-- Auth Gate -->
+  <div id="auth-gate">
+    <h1>Riff Journal</h1>
+    <p>Enter password to continue</p>
+    <form id="auth-form">
+      <input type="password" id="password-input" placeholder="Password" autocomplete="current-password" />
+      <button type="submit">Enter</button>
+    </form>
+    <p id="auth-error"></p>
+  </div>
+
+  <!-- App -->
+  <div id="app">
+    <div class="page-title">Weekly Digests</div>
+
+    <div id="digest-list">
+      <div class="loading">Loading...</div>
+    </div>
+
+    <nav>
+      <a href="/"><span class="nav-icon">🎸</span>Home</a>
+      <a href="/timeline"><span class="nav-icon">📋</span>Timeline</a>
+      <a href="/digests" class="active"><span class="nav-icon">📀</span>Digests</a>
+    </nav>
+  </div>
+
+  <script type="module">
+    import { initAuth } from '/js/auth.js';
+    import { getDigestUrl } from '/js/api.js';
+    import { playUrl, stopCurrent } from '/js/player.js';
+
+    initAuth((data) => {
+      const digests = (data.digests || []).slice().reverse();
+      const container = document.getElementById('digest-list');
+
+      if (digests.length === 0) {
+        container.innerHTML = '<div class="empty">No digests yet. They\'re generated every Sunday.</div>';
+        return;
+      }
+
+      container.innerHTML = digests.map(d => {
+        const totalMin = (d.totalDurationSeconds / 60).toFixed(1);
+        const weekDate = d.weekOf;
+        const weekStart = getWeekStart(new Date(weekDate));
+        const weekEnd = new Date(weekStart);
+        weekEnd.setDate(weekEnd.getDate() + 6);
+        const dateRange = `${formatShort(weekStart)} — ${formatShort(weekEnd)}`;
+        const filename = d.s3Key.replace('digests/', '');
+
+        return `
+          <div class="digest-card">
+            <div class="digest-header">
+              <span class="digest-title">${dateRange}</span>
+            </div>
+            <div class="digest-stats">
+              ${d.riffCount} riffs &middot; ${totalMin} min
+            </div>
+            <div class="digest-actions">
+              <button class="btn-play" data-filename="${filename}" data-label="▶ Play">▶ Play</button>
+              <button class="btn-download" data-filename="${filename}">⬇ Download</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      container.querySelectorAll('.btn-play').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const url = await getDigestUrl(btn.dataset.filename);
+          if (url) playUrl(url, btn);
+        });
+      });
+
+      container.querySelectorAll('.btn-download').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const url = await getDigestUrl(btn.dataset.filename);
+          if (url) {
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = btn.dataset.filename;
+            a.click();
+          }
+        });
+      });
+    });
+
+    function getWeekStart(date) {
+      const d = new Date(date);
+      const day = d.getDay();
+      const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+      return new Date(d.getFullYear(), d.getMonth(), diff);
+    }
+
+    function formatShort(date) {
+      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    }
+  </script>
+</body>
+</html>
