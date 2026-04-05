@@ -10,7 +10,6 @@ import {
   Switch,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Notifications from 'expo-notifications';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -63,45 +62,52 @@ export default function SettingsScreen() {
     Alert.alert('Saved', `Daily reminder set for ${timeStr}`);
   };
 
-  const scheduleReminder = async (hour: number, minute: number) => {
+  const getNotifications = async () => {
     try {
-      const { status } = await Notifications.requestPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Permission needed', 'Notification permission is required for reminders.');
-        return;
-      }
-
-      await Notifications.cancelAllScheduledNotificationsAsync();
-
-      await Notifications.scheduleNotificationAsync({
-        content: {
-          title: '🎸 Time to riff!',
-          body: "Record today's riff to keep your streak going.",
-          sound: true,
-        },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DAILY,
-          hour,
-          minute,
-        },
-      });
+      return await import('expo-notifications');
     } catch {
-      // expo-notifications not available in Expo Go (SDK 53+)
-      // Will work in development/production builds
-      Alert.alert('Note', 'Notifications require a development build. They won\'t work in Expo Go.');
+      return null;
     }
+  };
+
+  const scheduleReminder = async (hour: number, minute: number) => {
+    const Notifications = await getNotifications();
+    if (!Notifications) {
+      Alert.alert('Note', 'Notifications require a development build and won\'t work in Expo Go.');
+      return;
+    }
+
+    const { status } = await Notifications.requestPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permission needed', 'Notification permission is required for reminders.');
+      return;
+    }
+
+    await Notifications.cancelAllScheduledNotificationsAsync();
+
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: '🎸 Time to riff!',
+        body: "Record today's riff to keep your streak going.",
+        sound: true,
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DAILY,
+        hour,
+        minute,
+      },
+    });
   };
 
   const toggleReminder = async (enabled: boolean) => {
     setReminderEnabled(enabled);
-    try {
-      if (!enabled) {
-        await Notifications.cancelAllScheduledNotificationsAsync();
-      } else {
-        await scheduleReminder(reminderHour, reminderMinute);
-      }
-    } catch {
-      // expo-notifications not available in Expo Go
+    const Notifications = await getNotifications();
+    if (!Notifications) return;
+
+    if (!enabled) {
+      await Notifications.cancelAllScheduledNotificationsAsync();
+    } else {
+      await scheduleReminder(reminderHour, reminderMinute);
     }
   };
 
