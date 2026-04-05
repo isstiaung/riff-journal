@@ -2,6 +2,7 @@ import {
   S3Client,
   PutObjectCommand,
   GetObjectCommand,
+  HeadBucketCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { File } from 'expo-file-system';
@@ -89,18 +90,15 @@ export async function getPresignedUrl(s3Key: string): Promise<string> {
 }
 
 export async function checkConnection(): Promise<boolean> {
+  if (!AWS_ACCESS_KEY_ID || !AWS_SECRET_ACCESS_KEY) {
+    return false;
+  }
   try {
     await getClient().send(
-      new GetObjectCommand({
-        Bucket: S3_BUCKET_NAME,
-        Key: 'connection-test',
-      })
+      new HeadBucketCommand({ Bucket: S3_BUCKET_NAME })
     );
     return true;
-  } catch (error: any) {
-    if (error.name === 'NoSuchKey' || error.$metadata?.httpStatusCode === 404) {
-      return true; // Bucket accessible, key just doesn't exist
-    }
+  } catch {
     return false;
   }
 }
