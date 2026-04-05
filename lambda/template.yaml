@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Riff Journal Weekly Digest Lambda
+Description: Riff Journal Weekly Digest Lambda (Docker-based with ffmpeg)
 
 Globals:
   Function:
@@ -11,12 +11,10 @@ Resources:
   WeeklyDigestFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: handler.handler
-      Runtime: nodejs20.x
-      CodeUri: .
-      Layers:
-        # ffmpeg Lambda layer - replace with actual ARN for your region
-        - arn:aws:lambda:ap-south-1:XXX:layer:ffmpeg:1
+      PackageType: Image
+      ImageUri: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/riff-journal-digest:latest
+      Architectures:
+        - x86_64
       Environment:
         Variables:
           S3_BUCKET_NAME: riff-journal
