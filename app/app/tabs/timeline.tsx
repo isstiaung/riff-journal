@@ -14,7 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, FontSize, Spacing, TAGS } from '../../src/constants/theme';
 import { fetchMetadata, Riff, Metadata } from '../../src/services/metadata';
 import { getLocalMetadataCopy } from '../../src/services/offlineQueue';
-import { getPresignedUrl } from '../../src/services/s3';
+import { getRiffUrl } from '../../src/services/api';
 
 interface WeekGroup {
   weekLabel: string;
@@ -72,7 +72,8 @@ export default function TimelineScreen() {
     }
 
     try {
-      const url = await getPresignedUrl(riff.s3Key);
+      const url = await getRiffUrl(riff.filename);
+      if (!url) return;
       const { sound } = await Audio.Sound.createAsync({ uri: url });
       sound.setOnPlaybackStatusUpdate((status) => {
         if (status.isLoaded && status.didJustFinish) {

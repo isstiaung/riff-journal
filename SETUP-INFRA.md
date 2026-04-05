@@ -35,13 +35,13 @@ Create the bucket that stores all riff audio files and metadata.
 aws s3 mb s3://my-riff-journal --region ap-south-1 --profile riffs
 ```
 
-No special configuration needed — default settings are fine. The bucket is private, accessed only by the app (via credentials) and the Pages Functions (via presigned URLs).
+No special configuration needed — default settings are fine. The bucket is private, accessed only through the Cloudflare Pages Functions API (which holds the AWS credentials).
 
 ---
 
-## 3. IAM User for the Mobile App
+## 3. IAM User for the API
 
-The Expo app talks directly to S3 using credentials stored in `.env`. Create a dedicated IAM user with minimal permissions.
+The Cloudflare Pages Functions talk to S3 using IAM credentials stored as secrets. Create a dedicated IAM user with minimal permissions.
 
 ### Create the policy
 
@@ -82,13 +82,15 @@ aws iam put-user-policy \
 aws iam create-access-key --user-name riff-journal-app --profile riffs
 ```
 
-Save the `AccessKeyId` and `SecretAccessKey` — you'll need them for the app's `.env` and the Cloudflare Pages secrets.
+Save the `AccessKeyId` and `SecretAccessKey` — you'll need them for the Cloudflare Pages secrets.
+
+**Note:** The mobile app does NOT need AWS credentials. It talks to S3 through the API.
 
 ---
 
 ## 4. Cloudflare Account
 
-Required for the web app.
+Required for the web app and API.
 
 ```bash
 # Install Wrangler CLI
@@ -103,10 +105,10 @@ wrangler login
 These are stored encrypted in Cloudflare, never in code:
 
 ```bash
-# The password visitors enter to access the web app
+# The shared password for both the web app and mobile app
 npx wrangler pages secret put AUTH_PASSWORD --project-name my-riffs
 
-# Same AWS credentials from step 3
+# AWS credentials (only the API needs these, not the mobile app)
 npx wrangler pages secret put AWS_ACCESS_KEY_ID --project-name my-riffs
 npx wrangler pages secret put AWS_SECRET_ACCESS_KEY --project-name my-riffs
 ```
@@ -129,12 +131,12 @@ eas login
 
 ## Summary Checklist
 
-| #   | What                    | Where         | Time  |
-| --- | ----------------------- | ------------- | ----- |
-| 1   | AWS CLI configured      | Terminal      | 2 min |
-| 2   | S3 bucket created       | AWS           | 1 min |
-| 3   | IAM user + keys created | AWS           | 3 min |
-| 4   | Cloudflare + secrets    | Cloudflare    | 5 min |
-| 5   | Expo/EAS CLI            | Local machine | 2 min |
+| #  | What                     | Where         | Time  |
+|----|--------------------------|---------------|-------|
+| 1  | AWS CLI configured       | Terminal      | 2 min |
+| 2  | S3 bucket created        | AWS           | 1 min |
+| 3  | IAM user + keys created  | AWS           | 3 min |
+| 4  | Cloudflare + secrets     | Cloudflare    | 5 min |
+| 5  | Expo/EAS CLI             | Local machine | 2 min |
 
 Total: ~13 minutes for a fresh setup.

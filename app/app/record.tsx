@@ -33,7 +33,7 @@ import {
   addRiffToMetadata,
   Riff,
 } from '../src/services/metadata';
-import { uploadFile } from '../src/services/s3';
+import { uploadRiff } from '../src/services/api';
 import { updateStreaks, getTodayIST } from '../src/utils/streaks';
 import {
   saveRiffLocally,
@@ -196,8 +196,8 @@ export default function RecordScreen() {
     };
 
     try {
-      // Try uploading to S3 directly
-      await uploadFile(recordedUri, s3Key);
+      // Upload through the API
+      await uploadRiff(recordedUri, filename);
 
       // Update metadata
       let metadata = await fetchMetadata();

@@ -1,5 +1,4 @@
-import { METADATA_KEY } from '../constants/config';
-import { downloadJson, uploadJson } from './s3';
+import { fetchMetadataFromApi, saveMetadataToApi } from './api';
 
 export interface Riff {
   id: string;
@@ -44,14 +43,14 @@ const DEFAULT_METADATA: Metadata = {
 let cachedMetadata: Metadata | null = null;
 
 export async function fetchMetadata(): Promise<Metadata> {
-  const data = await downloadJson<Metadata>(METADATA_KEY);
+  const data = await fetchMetadataFromApi<Metadata>();
   cachedMetadata = data ?? { ...DEFAULT_METADATA };
   return cachedMetadata;
 }
 
 export async function saveMetadata(metadata: Metadata): Promise<void> {
   cachedMetadata = metadata;
-  await uploadJson(METADATA_KEY, metadata);
+  await saveMetadataToApi(metadata);
 }
 
 export function getCachedMetadata(): Metadata | null {

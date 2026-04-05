@@ -4,18 +4,27 @@ A dead-simple mobile app for recording 30-second guitar riffs daily, tracking pr
 
 ## Overview
 
-Riff Journal is a single-user Expo (React Native) Android app paired with a read-only web app for listening. The core loop is: open app → tap record → play guitar for up to 30 seconds → tag it → done. The app tracks streaks and stores riffs on S3. The web app (Cloudflare Pages) lets you browse and play all riffs from any device, protected by a simple password.
+Riff Journal is a single-user Expo (React Native) Android app paired with a read-only web app for listening. The core loop is: open app → tap record → play guitar for up to 30 seconds → tag it → done. The app tracks streaks. Audio files and metadata are stored on S3, accessed through a Cloudflare Pages API proxy (the app never talks to AWS directly).
 
 ## Tech Stack
 
 - **Frontend:** Expo (React Native) targeting Android
 - **Audio Recording:** `expo-av` (Audio.Recording API)
-- **Storage:** AWS S3 (audio blobs stored as `.m4a` files)
+- **Storage:** AWS S3 (audio blobs stored as `.m4a` files), accessed only through the API
 - **Metadata:** JSON file on S3 (`metadata.json`) — no database needed for single-user MVP
-- **Auth (app):** None. Single-user app. S3 access via hardcoded AWS credentials stored in environment variables (`.env`, never committed)
-- **Auth (web):** Single shared password via Cloudflare Pages Functions. Cookie-based, 30-day expiry.
+- **API Proxy:** Cloudflare Pages Functions — handles auth, S3 uploads, metadata read/write, presigned URL generation. Both the mobile app and web app talk to this API.
+- **Auth:** Single shared password. The API validates it and returns a cookie. The mobile app sends the password on each session.
 - **Web App:** Cloudflare Pages (static site + Pages Functions for API)
-- **Notifications:** Expo Notifications for daily practice reminder
+- **Notifications:** Expo Notifications for daily practice reminder (requires dev build, not available in Expo Go)
+
+## Architecture
+
+```
+Mobile App (Expo)  ──→  Cloudflare Pages Functions  ──→  AWS S3
+Web App (browser)  ──→  (same API endpoints)         ──→  (same bucket)
+```
+
+The app has **zero AWS dependencies** — no AWS SDK, no credentials in the app. All S3 operations go through the Pages Functions API which holds the AWS credentials as secrets.
 
 ## S3 Structure
 
@@ -58,9 +67,9 @@ my-riff-journal/
 
 ### 1. Home Screen
 - Large circular **Record** button (center, dominant)
-- Current streak counter displayed prominently (e.g., "🔥 5 days")
+- Current streak counter displayed prominently
 - Longest streak shown smaller below
-- Today's status: "✓ Recorded today" or "No riff yet today"
+- Today's status: "Recorded today" or "No riff yet today"
 - Bottom nav: Home | Timeline | Settings
 
 ### 2. Recording Screen
@@ -71,8 +80,8 @@ my-riff-journal/
 - After stopping:
   - Playback button to review
   - **Tag selector**: chips for common tags — `chords`, `scales`, `song`, `fingerpicking`, `strumming`, `noodling`, `riff`, `exercise`. User can type a custom tag
-  - **Optional note field**: one-line text input (e.g., "Trying Hotel California intro")
-  - **Save** button → uploads to S3, updates metadata, returns to Home
+  - **Optional note field**: one-line text input
+  - **Save** button → uploads via API, updates metadata, returns to Home
   - **Discard** button → deletes recording, returns to Home
 - Minimum recording length: 5 seconds (reject anything shorter)
 
@@ -82,12 +91,11 @@ my-riff-journal/
 - Inline audio player — tap to play, tap again to stop
 - Filter by tag (dropdown or chip selector at top)
 - Group by week with a subtle divider showing "Week of April 1, 2026"
-- Each week group shows a "Play week digest" button if digest exists
 
 ### 4. Settings Screen
 - **Daily reminder time** — time picker, default 9:00 PM IST
 - **Export all data** — downloads `metadata.json`
-- **S3 connection status** — green/red indicator showing if uploads are working
+- **API connection status** — green/red indicator showing if the API is reachable
 - **About** — version number, "Built with Claude Code"
 
 ## Recording Behavior
@@ -97,7 +105,7 @@ my-riff-journal/
 - Channels: mono (guitar recording, stereo unnecessary)
 - Max duration: 30 seconds (hard stop)
 - Min duration: 5 seconds (prompt user to try again if shorter)
-- Upload happens immediately after save — show a small upload indicator
+- Upload happens immediately after save via API — show a small upload indicator
 - If offline, queue the upload and retry when connectivity returns (store file locally in Expo FileSystem until uploaded)
 
 ## Streak Logic
@@ -113,16 +121,14 @@ my-riff-journal/
 - App should work without connectivity for recording
 - Riffs recorded offline are saved to device storage via `expo-file-system`
 - Metadata changes are queued locally
-- On next app open with connectivity, sync uploads and metadata
+- On next app open with connectivity, sync uploads and metadata via API
 - Use a simple `pendingUploads` array in AsyncStorage to track unsynced riffs
 
 ## Environment Variables (App)
 
 ```
-EXPO_PUBLIC_AWS_ACCESS_KEY_ID=xxx
-EXPO_PUBLIC_AWS_SECRET_ACCESS_KEY=xxx
-EXPO_PUBLIC_AWS_REGION=ap-south-1
-EXPO_PUBLIC_S3_BUCKET_NAME=my-riff-journal
+EXPO_PUBLIC_API_URL=https://my-riffs.pages.dev
+EXPO_PUBLIC_API_PASSWORD=your-secret-password
 ```
 
 ## Dependencies (App)
@@ -133,13 +139,15 @@ EXPO_PUBLIC_S3_BUCKET_NAME=my-riff-journal
   "expo-av": "latest",
   "expo-file-system": "latest",
   "expo-notifications": "latest",
-  "@aws-sdk/client-s3": "latest",
-  "@aws-sdk/s3-request-presigner": "latest",
+  "expo-haptics": "latest",
+  "expo-router": "latest",
   "uuid": "latest",
   "date-fns": "latest",
   "date-fns-tz": "latest"
 }
 ```
+
+No AWS SDK in the app. All S3 operations go through the API.
 
 ## Build & Run (App)
 
@@ -187,6 +195,8 @@ A read-only web app for browsing and playing all riffs from any device. Hosted o
 ```
 POST /api/auth         → Validates password, sets auth cookie
 GET  /api/metadata     → Fetches metadata.json from S3, returns JSON
+PUT  /api/metadata     → Saves metadata.json to S3
+POST /api/upload       → Accepts multipart audio file, uploads to S3 (riffs/ prefix)
 GET  /api/riff/:key    → Generates S3 presigned URL for a riff audio file
 GET  /api/digest/:key  → Generates S3 presigned URL for a digest audio file
 ```
@@ -222,8 +232,16 @@ riff-journal/
 │   │       └── settings.tsx
 │   ├── src/
 │   │   ├── constants/
+│   │   │   ├── config.ts
+│   │   │   └── theme.ts
 │   │   ├── services/
+│   │   │   ├── api.ts          # All API calls (replaces direct S3)
+│   │   │   ├── audio.ts
+│   │   │   ├── metadata.ts
+│   │   │   └── offlineQueue.ts
 │   │   └── utils/
+│   │       ├── env.ts
+│   │       └── streaks.ts
 │   ├── app.json
 │   └── package.json
 ├── web/                        # Cloudflare Pages (static + API)
@@ -243,6 +261,7 @@ riff-journal/
 │   │       ├── _shared.ts
 │   │       ├── auth.ts
 │   │       ├── metadata.ts
+│   │       ├── upload.ts
 │   │       ├── riff/[key].ts
 │   │       └── digest/[key].ts
 │   ├── wrangler.toml

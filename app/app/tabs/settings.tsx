@@ -14,7 +14,7 @@ import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, FontSize, Spacing } from '../../src/constants/theme';
-import { checkConnection } from '../../src/services/s3';
+import { checkApiConnection } from '../../src/services/api';
 import { fetchMetadata } from '../../src/services/metadata';
 
 const REMINDER_TIME_KEY = 'reminderTime';
@@ -45,7 +45,7 @@ export default function SettingsScreen() {
 
   const testConnection = async () => {
     try {
-      const connected = await checkConnection();
+      const connected = await checkApiConnection();
       setS3Connected(connected);
     } catch {
       setS3Connected(false);
@@ -215,7 +215,7 @@ export default function SettingsScreen() {
 
         {/* S3 Status */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>S3 Connection</Text>
+          <Text style={styles.sectionTitle}>API Connection</Text>
           <View style={styles.statusRow}>
             <View
               style={[

@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File, Directory, Paths } from 'expo-file-system';
-import { uploadFile } from './s3';
+import { uploadRiff } from './api';
 import { Riff, fetchMetadata, saveMetadata, addRiffToMetadata, setCachedMetadata } from './metadata';
 import { updateStreaks } from '../utils/streaks';
 
@@ -52,7 +52,7 @@ export async function syncPendingUploads(): Promise<{ synced: number; failed: nu
         continue;
       }
 
-      await uploadFile(upload.localUri, upload.s3Key);
+      await uploadRiff(upload.localUri, upload.riff.filename);
       await removePendingUpload(upload.s3Key);
       synced++;
     } catch {
@@ -60,7 +60,7 @@ export async function syncPendingUploads(): Promise<{ synced: number; failed: nu
     }
   }
 
-  // If we synced anything, push the latest metadata to S3
+  // If we synced anything, push the latest metadata
   if (synced > 0) {
     try {
       const localMeta = await getLocalMetadataCopy();
