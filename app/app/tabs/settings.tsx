@@ -64,34 +64,44 @@ export default function SettingsScreen() {
   };
 
   const scheduleReminder = async (hour: number, minute: number) => {
-    const { status } = await Notifications.requestPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert('Permission needed', 'Notification permission is required for reminders.');
-      return;
+    try {
+      const { status } = await Notifications.requestPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission needed', 'Notification permission is required for reminders.');
+        return;
+      }
+
+      await Notifications.cancelAllScheduledNotificationsAsync();
+
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: '🎸 Time to riff!',
+          body: "Record today's riff to keep your streak going.",
+          sound: true,
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DAILY,
+          hour,
+          minute,
+        },
+      });
+    } catch {
+      // expo-notifications not available in Expo Go (SDK 53+)
+      // Will work in development/production builds
+      Alert.alert('Note', 'Notifications require a development build. They won\'t work in Expo Go.');
     }
-
-    await Notifications.cancelAllScheduledNotificationsAsync();
-
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: '🎸 Time to riff!',
-        body: "Record today's riff to keep your streak going.",
-        sound: true,
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.DAILY,
-        hour,
-        minute,
-      },
-    });
   };
 
   const toggleReminder = async (enabled: boolean) => {
     setReminderEnabled(enabled);
-    if (!enabled) {
-      await Notifications.cancelAllScheduledNotificationsAsync();
-    } else {
-      await scheduleReminder(reminderHour, reminderMinute);
+    try {
+      if (!enabled) {
+        await Notifications.cancelAllScheduledNotificationsAsync();
+      } else {
+        await scheduleReminder(reminderHour, reminderMinute);
+      }
+    } catch {
+      // expo-notifications not available in Expo Go
     }
   };
 
