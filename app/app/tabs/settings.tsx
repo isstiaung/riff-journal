@@ -18,12 +18,10 @@ import { checkApiConnection } from '../../src/services/api';
 import { fetchMetadata } from '../../src/services/metadata';
 
 const REMINDER_TIME_KEY = 'reminderTime';
-const DIGEST_EMAIL_KEY = 'digestEmail';
 
 export default function SettingsScreen() {
   const [reminderHour, setReminderHour] = useState(21);
   const [reminderMinute, setReminderMinute] = useState(0);
-  const [email, setEmail] = useState('');
   const [s3Connected, setS3Connected] = useState<boolean | null>(null);
   const [reminderEnabled, setReminderEnabled] = useState(true);
 
@@ -39,8 +37,6 @@ export default function SettingsScreen() {
       setReminderHour(h);
       setReminderMinute(m);
     }
-    const savedEmail = await AsyncStorage.getItem(DIGEST_EMAIL_KEY);
-    if (savedEmail) setEmail(savedEmail);
   };
 
   const testConnection = async () => {
@@ -111,11 +107,6 @@ export default function SettingsScreen() {
     }
   };
 
-  const saveEmail = async () => {
-    await AsyncStorage.setItem(DIGEST_EMAIL_KEY, email.trim());
-    Alert.alert('Saved', 'Digest email updated.');
-  };
-
   const exportData = async () => {
     try {
       const metadata = await fetchMetadata();
@@ -181,25 +172,6 @@ export default function SettingsScreen() {
               />
             </View>
             <Pressable style={styles.saveTimeBtn} onPress={saveReminderTime}>
-              <Text style={styles.saveTimeBtnText}>Save</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Digest Email */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Weekly Digest Email</Text>
-          <View style={styles.emailRow}>
-            <TextInput
-              style={[styles.input, { flex: 1 }]}
-              placeholder="your@email.com"
-              placeholderTextColor={Colors.textMuted}
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-            />
-            <Pressable style={styles.saveTimeBtn} onPress={saveEmail}>
               <Text style={styles.saveTimeBtnText}>Save</Text>
             </Pressable>
           </View>
@@ -328,11 +300,6 @@ const styles = StyleSheet.create({
     color: Colors.white,
     fontWeight: '700',
     fontSize: FontSize.sm,
-  },
-  emailRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
   },
   exportBtn: {
     backgroundColor: Colors.surfaceLight,
