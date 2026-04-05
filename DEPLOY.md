@@ -76,16 +76,25 @@ npx expo start
 
 Scan the QR code with Expo Go on your Android phone, or press `a` to open in an Android emulator.
 
+### Set EAS secrets (required before building)
+
+EAS builds don't read your local `.env` file. Set the env vars as EAS secrets so they're available during the build:
+
+```bash
+npx eas-cli secret:create --name EXPO_PUBLIC_API_URL --value "https://my-riffs.pages.dev" --scope project
+npx eas-cli secret:create --name EXPO_PUBLIC_API_PASSWORD --value "<your AUTH_PASSWORD>" --scope project
+```
+
 ### Build APK for Android
 
 ```bash
 cd app/
 
 # First time: configure EAS
-eas build:configure
+npx eas-cli build:configure
 
 # Build a preview APK (installable directly, no Play Store)
-eas build --platform android --profile preview
+npx eas-cli build --platform android --profile preview
 ```
 
 This runs in the cloud on Expo's build servers. When done, you'll get a download link for the `.apk`. Install it on your phone.

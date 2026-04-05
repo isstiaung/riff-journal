@@ -1,4 +1,3 @@
-import { File } from 'expo-file-system';
 import { API_URL, API_PASSWORD } from '../utils/env';
 
 let authCookie: string | null = null;
@@ -54,18 +53,22 @@ export async function saveMetadataToApi(metadata: unknown): Promise<void> {
 }
 
 export async function uploadRiff(localUri: string, filename: string): Promise<void> {
-  const file = new File(localUri);
-  const arrayBuffer = await file.arrayBuffer();
-  const blob = new Blob([arrayBuffer], { type: 'audio/mp4' });
-
   const formData = new FormData();
-  formData.append('file', blob, filename);
+  // React Native's FormData accepts a {uri, name, type} object directly
+  formData.append('file', {
+    uri: localUri,
+    name: filename,
+    type: 'audio/mp4',
+  } as any);
 
   const res = await authFetch('/api/upload', {
     method: 'POST',
     body: formData,
   });
-  if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Upload failed: ${res.status} ${text}`);
+  }
 }
 
 export async function checkApiConnection(): Promise<boolean> {

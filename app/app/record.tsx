@@ -12,7 +12,12 @@ import {
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { v4 as uuidv4 } from 'uuid';
+function generateId(): string {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
 import { format } from 'date-fns';
 import { Audio } from 'expo-av';
 import { Colors, FontSize, Spacing, TAGS } from '../src/constants/theme';
@@ -186,7 +191,7 @@ export default function RecordScreen() {
     const s3Key = `${S3_RIFFS_PREFIX}${filename}`;
 
     const riff: Riff = {
-      id: uuidv4(),
+      id: generateId(),
       filename,
       s3Key,
       recordedAt: now.toISOString(),
@@ -197,14 +202,18 @@ export default function RecordScreen() {
 
     try {
       // Upload through the API
+      console.log('[Save] Uploading riff:', filename);
       await uploadRiff(recordedUri, filename);
+      console.log('[Save] Upload success, updating metadata');
 
       // Update metadata
       let metadata = await fetchMetadata();
       metadata = addRiffToMetadata(metadata, riff);
       metadata.streaks = updateStreaks(metadata.streaks);
       await saveMetadata(metadata);
-    } catch {
+      console.log('[Save] Metadata updated');
+    } catch (err: any) {
+      console.error('[Save] Upload failed, saving locally:', err.message);
       // Offline — save locally for later sync
       await saveRiffLocally(recordedUri, s3Key, riff);
     }
