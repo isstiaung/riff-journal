@@ -1,0 +1,48 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Riff Journal Weekly Digest Lambda
+
+Globals:
+  Function:
+    Timeout: 300
+    MemorySize: 512
+
+Resources:
+  WeeklyDigestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handler.handler
+      Runtime: nodejs20.x
+      CodeUri: .
+      Layers:
+        # ffmpeg Lambda layer - replace with actual ARN for your region
+        - arn:aws:lambda:ap-south-1:XXX:layer:ffmpeg:1
+      Environment:
+        Variables:
+          S3_BUCKET_NAME: riff-journal
+          SES_SENDER_EMAIL: !Ref SesSenderEmail
+          SES_RECIPIENT_EMAIL: !Ref SesRecipientEmail
+      Policies:
+        - S3CrudPolicy:
+            BucketName: riff-journal
+        - SESCrudPolicy:
+            IdentityName: !Ref SesSenderEmail
+      Events:
+        WeeklyCron:
+          Type: Schedule
+          Properties:
+            Schedule: cron(30 4 ? * SUN *)
+            Description: Run every Sunday at 10:00 AM IST
+
+Parameters:
+  SesSenderEmail:
+    Type: String
+    Description: SES verified sender email
+  SesRecipientEmail:
+    Type: String
+    Description: SES verified recipient email
+
+Outputs:
+  WeeklyDigestFunction:
+    Description: Weekly Digest Lambda Function ARN
+    Value: !GetAtt WeeklyDigestFunction.Arn
