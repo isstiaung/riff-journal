@@ -4,6 +4,14 @@
   "private": true,
   "scripts": {
     "build": "node build.js",
-    "dev": "npx serve dist"
+    "dev": "npx wrangler pages dev dist/",
+    "deploy": "npm run build && npx wrangler pages deploy dist/ --project-name my-riffs"
+  },
+  "dependencies": {
+    "aws4fetch": "^1.0.20"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20241218.0",
+    "wrangler": "^3.99.0"
   }
 }

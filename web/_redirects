@@ -1,4 +1,0 @@
-# Cloudflare Pages redirects
-# Route /api/* to the Worker (set up as a Pages Function or external route)
-/timeline /timeline.html 200
-/digests /digests.html 200

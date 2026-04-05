@@ -4,22 +4,23 @@ A dead-simple mobile app for recording 30-second guitar riffs daily, tracking pr
 
 ## Overview
 
-Riff Journal is a single-user Expo (React Native) Android app paired with a read-only web app for listening. The core loop is: open app → tap record → play guitar for up to 30 seconds → tag it → done. The app tracks streaks, stores riffs on S3, and sends a weekly audio digest stitching that week's clips into one file. The web app (Cloudflare Pages) lets you browse and play all riffs and digests from any device, protected by a simple password.
+Riff Journal is a single-user Expo (React Native) Android app paired with a read-only web app for listening. The core loop is: open app → tap record → play guitar for up to 30 seconds → tag it → done. The app tracks streaks and stores riffs on S3. The web app (Cloudflare Pages) lets you browse and play all riffs from any device, protected by a simple password.
 
 ## Tech Stack
 
 - **Frontend:** Expo (React Native) targeting Android
 - **Audio Recording:** `expo-av` (Audio.Recording API)
-- **Storage:** AWS S3 (audio blobs stored as `.m4a` or `.webm` files)
-- **Metadata:** JSON file on S3 (`riffs-metadata.json`) — no database needed for single-user MVP
-- **Auth:** None. Single-user app. S3 access via hardcoded AWS credentials stored in environment variables (`.env`, never committed)
-- **Weekly Digest:** AWS Lambda function triggered by EventBridge cron rule, uses `ffmpeg` Lambda layer to concatenate audio files, sends email via AWS SES
+- **Storage:** AWS S3 (audio blobs stored as `.m4a` files)
+- **Metadata:** JSON file on S3 (`metadata.json`) — no database needed for single-user MVP
+- **Auth (app):** None. Single-user app. S3 access via hardcoded AWS credentials stored in environment variables (`.env`, never committed)
+- **Auth (web):** Single shared password via Cloudflare Pages Functions. Cookie-based, 30-day expiry.
+- **Web App:** Cloudflare Pages (static site + Pages Functions for API)
 - **Notifications:** Expo Notifications for daily practice reminder
 
 ## S3 Structure
 
 ```
-riff-journal/
+my-riff-journal/
 ├── riffs/
 │   ├── 2026-04-05_1712345678.m4a
 │   ├── 2026-04-06_1712345679.m4a
@@ -85,7 +86,6 @@ riff-journal/
 
 ### 4. Settings Screen
 - **Daily reminder time** — time picker, default 9:00 PM IST
-- **Email for weekly digest** — text input
 - **Export all data** — downloads `metadata.json`
 - **S3 connection status** — green/red indicator showing if uploads are working
 - **About** — version number, "Built with Claude Code"
@@ -108,31 +108,6 @@ riff-journal/
 - Streak resets to 1 if there's a gap of 1+ days
 - Longest streak is the all-time max, persisted in metadata
 
-## Weekly Digest (AWS Lambda)
-
-### Lambda: `riff-journal-weekly-digest`
-- **Trigger:** EventBridge cron — every Sunday at 10:00 AM IST (`cron(30 4 ? * SUN *)` UTC)
-- **Runtime:** Node.js 20.x or Python 3.12
-- **Layer:** ffmpeg Lambda layer (public ARN or custom build)
-- **Logic:**
-  1. Read `metadata.json` from S3
-  2. Filter riffs from the past 7 days
-  3. Download those audio files from S3 to `/tmp`
-  4. Use ffmpeg to concatenate all clips into one file with 1-second silence gaps between clips
-  5. Add a brief text-to-speech intro to each clip with the date (optional, skip for MVP)
-  6. Upload concatenated file to `digests/week-YYYY-MM-DD.m4a`
-  7. Send email via SES with subject "Your Week in Riffs — [date range]" containing:
-     - Number of riffs recorded
-     - Total minutes practiced
-     - Current streak
-     - S3 presigned URL to the digest audio (valid 7 days)
-  8. Update `metadata.json` with digest reference
-
-### SES Setup
-- Verify a single sender email (your email)
-- Verify recipient email (also your email — same one is fine)
-- Sandbox mode is sufficient for single-user, no need to request production access
-
 ## Offline Behavior
 
 - App should work without connectivity for recording
@@ -141,22 +116,20 @@ riff-journal/
 - On next app open with connectivity, sync uploads and metadata
 - Use a simple `pendingUploads` array in AsyncStorage to track unsynced riffs
 
-## Environment Variables
+## Environment Variables (App)
 
 ```
-AWS_ACCESS_KEY_ID=xxx
-AWS_SECRET_ACCESS_KEY=xxx
-AWS_REGION=ap-south-1
-S3_BUCKET_NAME=riff-journal
-SES_SENDER_EMAIL=you@example.com
-SES_RECIPIENT_EMAIL=you@example.com
+EXPO_PUBLIC_AWS_ACCESS_KEY_ID=xxx
+EXPO_PUBLIC_AWS_SECRET_ACCESS_KEY=xxx
+EXPO_PUBLIC_AWS_REGION=ap-south-1
+EXPO_PUBLIC_S3_BUCKET_NAME=my-riff-journal
 ```
 
-## Dependencies
+## Dependencies (App)
 
 ```json
 {
-  "expo": "~52.x",
+  "expo": "~54.x",
   "expo-av": "latest",
   "expo-file-system": "latest",
   "expo-notifications": "latest",
@@ -168,31 +141,27 @@ SES_RECIPIENT_EMAIL=you@example.com
 }
 ```
 
-## Build & Run
+## Build & Run (App)
 
 ```bash
-# Install dependencies
+cd app/
 npm install
-
-# Start Expo dev server
 npx expo start
 
 # Build Android APK
 eas build --platform android --profile preview
-
-# Deploy Lambda (use SAM or CDK or manual zip upload)
 ```
 
 ## Web App (Listener View)
 
-A read-only web app for browsing and playing all riffs and weekly digests from any device. Hosted on Cloudflare Pages at a subdomain (e.g., `riffs.example.com` or any custom domain).
+A read-only web app for browsing and playing all riffs from any device. Hosted on Cloudflare Pages with Pages Functions for the API layer.
 
 ### Tech Stack (Web)
 
-- **Framework:** Astro or plain static site with vanilla JS (keep it minimal — this is a read-only player, not a SPA)
-- **Hosting:** Cloudflare Pages
-- **Auth:** Cloudflare Workers middleware — single shared password. On first visit, user sees a password input. Correct password sets a cookie (`riff-auth`, httpOnly, 30-day expiry). All subsequent requests check for this cookie. No user accounts, no OAuth, just one password.
-- **Data source:** Reads `metadata.json` directly from S3 via a Cloudflare Worker proxy (avoids exposing S3 credentials to the browser). Audio files served via S3 presigned URLs generated by the Worker.
+- **Framework:** Plain static site with vanilla JS
+- **Hosting:** Cloudflare Pages (static files + Pages Functions)
+- **Auth:** Pages Functions — single shared password. On first visit, user sees a password input. Correct password sets a cookie (`riff-auth`, httpOnly, 30-day expiry). All subsequent requests check for this cookie.
+- **Data source:** Pages Functions read `metadata.json` from S3 via `aws4fetch`. Audio files served via S3 presigned URLs generated by the functions.
 
 ### Web App Pages
 
@@ -209,52 +178,55 @@ A read-only web app for browsing and playing all riffs and weekly digests from a
 - Lazy-load audio — don't fetch files until play is tapped
 
 #### `/digests` — Weekly Compilations
-- List of all weekly digests generated by the Lambda
+- List of all weekly digests
 - Each entry: week date range, number of riffs included, total duration, play button
 - Download link for each digest
 
-### Cloudflare Worker: `riff-journal-api`
-
-A single Worker that handles:
+### API Endpoints (Pages Functions)
 
 ```
-GET /api/metadata      → Fetches metadata.json from S3, returns JSON
-GET /api/riff/:key     → Generates S3 presigned URL for a riff audio file, returns { url }
-GET /api/digest/:key   → Generates S3 presigned URL for a digest audio file, returns { url }
 POST /api/auth         → Validates password, sets auth cookie
+GET  /api/metadata     → Fetches metadata.json from S3, returns JSON
+GET  /api/riff/:key    → Generates S3 presigned URL for a riff audio file
+GET  /api/digest/:key  → Generates S3 presigned URL for a digest audio file
 ```
 
-Worker environment variables:
+Pages Functions secrets (set via `npx wrangler pages secret put`):
 ```
 AUTH_PASSWORD=your-secret-password
 AWS_ACCESS_KEY_ID=xxx
 AWS_SECRET_ACCESS_KEY=xxx
-AWS_REGION=ap-south-1
-S3_BUCKET_NAME=riff-journal
 ```
 
 ### Build & Deploy (Web)
 
 ```bash
-# From web/ directory
+cd web/
 npm install
 npm run build
-npx wrangler pages deploy dist/
-
-# Deploy the API Worker
-cd worker/
-npx wrangler deploy
+npm run deploy
 ```
 
-### Web Project Structure
+## Project Structure
 
 ```
 riff-journal/
-├── app/                    # Expo Android app
+├── app/                        # Expo Android app
+│   ├── app/                    # expo-router screens
+│   │   ├── _layout.tsx
+│   │   ├── record.tsx
+│   │   └── tabs/
+│   │       ├── _layout.tsx
+│   │       ├── index.tsx
+│   │       ├── timeline.tsx
+│   │       └── settings.tsx
 │   ├── src/
+│   │   ├── constants/
+│   │   ├── services/
+│   │   └── utils/
 │   ├── app.json
 │   └── package.json
-├── web/                    # Cloudflare Pages static site
+├── web/                        # Cloudflare Pages (static + API)
 │   ├── src/
 │   │   ├── pages/
 │   │   │   ├── index.html
@@ -266,15 +238,18 @@ riff-journal/
 │   │       ├── auth.js
 │   │       ├── player.js
 │   │       └── api.js
+│   ├── functions/              # Cloudflare Pages Functions (API)
+│   │   └── api/
+│   │       ├── _shared.ts
+│   │       ├── auth.ts
+│   │       ├── metadata.ts
+│   │       ├── riff/[key].ts
+│   │       └── digest/[key].ts
+│   ├── wrangler.toml
 │   └── package.json
-├── worker/                 # Cloudflare Worker (API proxy + auth)
-│   ├── src/
-│   │   └── index.ts
-│   └── wrangler.toml
-├── lambda/                 # AWS Lambda weekly digest
-│   ├── handler.js
-│   └── template.yaml
-└── CLAUDE.md
+├── CLAUDE.md
+├── DEPLOY.md
+└── SETUP-INFRA.md
 ```
 
 ## Out of Scope for MVP

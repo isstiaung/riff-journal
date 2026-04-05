@@ -1,0 +1,11 @@
+name = "my-riffs"
+compatibility_date = "2024-12-01"
+
+# Set secrets via: npx wrangler pages secret put <NAME> --project-name my-riffs
+# AUTH_PASSWORD
+# AWS_ACCESS_KEY_ID
+# AWS_SECRET_ACCESS_KEY
+
+[vars]
+AWS_REGION = "ap-south-1"
+S3_BUCKET_NAME = "my-riff-journal"

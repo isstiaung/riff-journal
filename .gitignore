@@ -3,3 +3,7 @@ node_modules/
 .env
 .env*.local
 *.pem
+keys.json
+ecr.json
+wranglerenv.env
+riff-journal-policy.json
