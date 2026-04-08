@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#e8912d"/>
+      <stop offset="100%" style="stop-color:#ff6b35"/>
+    </linearGradient>
+  </defs>
+  <!-- Guitar pick -->
+  <path d="M256 64 C176 64, 112 144, 112 224 C112 336, 192 432, 256 432 C320 432, 400 336, 400 224 C400 144, 336 64, 256 64Z" fill="url(#accent)" opacity="0.9"/>
+  <!-- Sound waves -->
+  <path d="M208 208 Q232 160, 256 208 Q280 256, 304 208" stroke="#1a1a1a" stroke-width="20" fill="none" stroke-linecap="round"/>
+  <path d="M192 256 Q224 192, 256 256 Q288 320, 320 256" stroke="#1a1a1a" stroke-width="20" fill="none" stroke-linecap="round"/>
+  <!-- Text -->
+  <text x="256" y="490" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="48" font-weight="700" fill="#e8912d">Riff Journal</text>
+</svg>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#e8912d"/>
+      <stop offset="100%" style="stop-color:#ff6b35"/>
+    </linearGradient>
+  </defs>
+  <!-- No background - Android provides the adaptive background color -->
+  <!-- Guitar pick - centered with safe zone padding -->
+  <path d="M512 224 C376 224, 256 336, 256 480 C256 648, 392 800, 512 800 C632 800, 768 648, 768 480 C768 336, 648 224, 512 224Z" fill="url(#accent)" opacity="0.9"/>
+  <!-- Sound waves -->
+  <path d="M424 456 Q468 368, 512 456 Q556 544, 600 456" stroke="#1a1a1a" stroke-width="36" fill="none" stroke-linecap="round"/>
+  <path d="M396 540 Q454 424, 512 540 Q570 656, 628 540" stroke="#1a1a1a" stroke-width="36" fill="none" stroke-linecap="round"/>
+</svg>
