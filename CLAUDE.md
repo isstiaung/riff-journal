@@ -115,14 +115,16 @@ my-riff-journal/
 - Streak increments if today is active AND yesterday was active (or streak was 0 and today is first day)
 - Streak resets to 1 if there's a gap of 1+ days
 - Longest streak is the all-time max, persisted in metadata
-- Streaks are computed from the riffs' IST dates whenever they are shown (API `GET /api/metadata` and the app), so a missed day shows immediately. Logic lives in `app/src/utils/streaks.ts` and `web/functions/api/_streaks.ts`; keep them in sync
+- Streaks are computed from the riffs' IST dates whenever they are shown (API `GET /api/metadata` and the app), so a missed day shows immediately. The logic lives once, in `shared/streaks.ts`, imported by both the app (via `app/metro.config.js` watchFolders) and the API
 
 ## Offline Behavior
 
 - App should work without connectivity for recording
 - Every saved riff is first copied to device storage via `expo-file-system` and added to the `pendingUploads` array in AsyncStorage
 - Sync uploads the audio, then registers the riff with `POST /api/riffs`, which merges it into the latest `metadata.json` on the server. The app never writes `metadata.json` wholesale
-- Sync runs after each save, on app launch, when the app returns to the foreground, and when Home is focused
+- Saving returns to Home as soon as the riff is safe on the phone; the upload runs in the background and Home shows its progress
+- Sync runs after each save, on app launch, when the app returns to the foreground, when Home is focused, and when the network comes back (NetInfo)
+- If the server rejects a riff (not just a network problem), it stays on the phone and Home shows the reason. Tags and notes are trimmed to the API limits before upload
 - When offline, screens show the last metadata cached from the API plus any riffs still waiting to upload
 
 ## Environment Variables (App)
@@ -139,6 +141,8 @@ EXPO_PUBLIC_API_PASSWORD=your-secret-password
   "expo": "~54.x",
   "expo-audio": "latest",
   "react-native-svg": "latest",
+  "@react-native-community/netinfo": "latest",
+  "@react-native-community/datetimepicker": "latest",
   "expo-file-system": "latest",
   "expo-notifications": "latest",
   "expo-haptics": "latest",
@@ -196,8 +200,8 @@ A read-only web app for browsing and playing all riffs from any device. Hosted o
 
 ```
 POST /api/auth         → Validates password, sets auth cookie
-GET  /api/metadata     → Fetches metadata.json from S3, returns JSON
-PUT  /api/metadata     → Replaces metadata.json (manual fixes only; honours If-Match)
+GET  /api/metadata     → Fetches metadata.json from S3, returns JSON (version in X-Metadata-ETag header)
+PUT  /api/metadata     → Replaces metadata.json (older app builds and manual fixes; honours If-Match; refuses to drop existing riffs unless ?allowRemovals=true)
 POST /api/riffs        → Appends one riff to metadata.json (server-side merge, S3 conditional write, idempotent by id)
 POST /api/upload       → Accepts multipart audio file, uploads to S3 (riffs/ prefix)
 GET  /api/riff/:key    → Generates S3 presigned URL for a riff audio file
@@ -247,10 +251,13 @@ riff-journal/
 │   │   │   ├── notifications.ts
 │   │   │   └── offlineQueue.ts
 │   │   └── utils/
+│   │       ├── dates.ts
 │   │       ├── env.ts
 │   │       ├── files.ts
-│   │       └── streaks.ts
+│   │       ├── riffLimits.ts
+│   │       └── streaks.ts      # re-exports shared/streaks.ts
 │   ├── app.json
+│   ├── metro.config.js         # watches ../shared
 │   └── package.json
 ├── web/                        # Cloudflare Pages (static + API)
 │   ├── src/
@@ -268,7 +275,6 @@ riff-journal/
 │   ├── functions/              # Cloudflare Pages Functions (API)
 │   │   └── api/
 │   │       ├── _shared.ts
-│   │       ├── _streaks.ts
 │   │       ├── auth.ts
 │   │       ├── metadata.ts
 │   │       ├── riffs.ts
@@ -277,6 +283,8 @@ riff-journal/
 │   │       └── digest/[key].ts
 │   ├── wrangler.toml
 │   └── package.json
+├── shared/
+│   └── streaks.ts              # Streak rules used by both the app and the API
 ├── CLAUDE.md
 ├── DEPLOY.md
 └── SETUP-INFRA.md

@@ -151,6 +151,8 @@ Deploy the web app first — the mobile app depends on it for all API calls.
 
 **Deploy the web app before installing a new app build.** App builds from October 2026 onward save riffs through `POST /api/riffs`, which older API deployments don't have. Riffs saved before the API is updated stay queued on the phone and upload once it is.
 
+While an older app build is still installed, the updated API refuses any save from it that would drop existing riffs (409). The old build then keeps that riff on the phone, and the new build uploads it after you install it.
+
 After the auth cookie change in October 2026, web browsers are asked for the password once more. The app re-authenticates automatically.
 
 | Changed          | What to run                                      |
