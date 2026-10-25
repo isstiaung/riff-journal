@@ -49,6 +49,16 @@ npm run dev
 
 This starts a local Wrangler Pages dev server with the static site and Functions running together.
 
+To test without touching the real bucket, point the Functions at an S3-compatible mock (path-style) with the optional `S3_ENDPOINT` variable:
+
+```bash
+npx wrangler pages dev dist --port 8788 \
+  --binding AUTH_PASSWORD=testpass AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=y \
+  S3_ENDPOINT=http://127.0.0.1:9000 S3_BUCKET_NAME=test-bucket
+```
+
+Never set `S3_ENDPOINT` in production.
+
 ---
 
 ## Part 2: Mobile App (Expo / Android)
@@ -138,6 +148,10 @@ Deploy the web app first — the mobile app depends on it for all API calls.
 ---
 
 ## Updating After Changes
+
+**Deploy the web app before installing a new app build.** App builds from October 2026 onward save riffs through `POST /api/riffs`, which older API deployments don't have. Riffs saved before the API is updated stay queued on the phone and upload once it is.
+
+After the auth cookie change in October 2026, web browsers are asked for the password once more. The app re-authenticates automatically.
 
 | Changed          | What to run                                      |
 |------------------|--------------------------------------------------|
