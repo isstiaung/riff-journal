@@ -129,6 +129,10 @@ if [[ $REPLY =~ ^[Yy]$ ]]; then
       continue
     fi
     cat "$TMPDIR/put-error.txt"
+    if grep -q "Unknown options.*--if-match" "$TMPDIR/put-error.txt"; then
+      echo "!! Your AWS CLI is too old for conditional writes (--if-match). Update it (brew upgrade awscli) and re-run."
+    fi
+    echo "!! The digest audio is uploaded, but metadata.json was not updated. Re-run the script to add the entry."
     exit 1
   done
 

@@ -1,5 +1,5 @@
 import { AwsClient } from 'aws4fetch';
-import { computeStreaks } from './_streaks';
+import { computeStreaks } from '../../../shared/streaks';
 
 export interface Env {
   AUTH_PASSWORD: string;

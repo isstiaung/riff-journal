@@ -1,25 +1,10 @@
-// Streak logic for the API. Keep in sync with app/src/utils/streaks.ts.
-// A "day" runs midnight to midnight in IST (Asia/Kolkata).
+// Streak logic shared by the app (app/src/utils/streaks.ts) and the API
+// (web/functions/api/_shared.ts). Keep this file dependency-free so both can bundle it.
+//
+// A "day" runs midnight to midnight in IST. IST is a fixed UTC+05:30 offset with no
+// daylight saving, so no timezone database is needed.
 
-const TIMEZONE = 'Asia/Kolkata';
-
-const dayFormatter = new Intl.DateTimeFormat('en-CA', {
-  timeZone: TIMEZONE,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
-
-export function toISTDay(date: Date): string {
-  const parts = dayFormatter.formatToParts(date);
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
-  return `${get('year')}-${get('month')}-${get('day')}`;
-}
-
-function dayNumber(day: string): number {
-  const [y, m, d] = day.split('-').map(Number);
-  return Math.round(Date.UTC(y, m - 1, d) / 86_400_000);
-}
+const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
 
 export interface Streaks {
   currentStreak: number;
@@ -27,8 +12,18 @@ export interface Streaks {
   lastRecordedDate: string;
 }
 
+/** The IST calendar day ("yyyy-MM-dd") that an instant falls on. */
+export function toISTDay(date: Date): string {
+  return new Date(date.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function dayNumber(day: string): number {
+  const [y, m, d] = day.split('-').map(Number);
+  return Math.round(Date.UTC(y, m - 1, d) / 86_400_000);
+}
+
 /**
- * Derives streaks from the riffs themselves, so a missed day is reflected immediately.
+ * Derives streaks from the riffs themselves, so a missed day shows immediately.
  * The current streak stays alive through today if yesterday was active.
  * storedLongest keeps the all-time best from ever going down.
  */

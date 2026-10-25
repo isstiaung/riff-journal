@@ -12,6 +12,8 @@ import {
 } from './_shared';
 
 const MAX_ATTEMPTS = 5;
+// e.g. 2026-04-05T16:00:00.000Z or 2026-04-05T21:30:00+05:30. The app parses these with date-fns parseISO.
+const ISO_DATE_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
 
 function parseRiff(body: any): Riff | string {
   if (!body || typeof body !== 'object') return 'Body must be a riff object';
@@ -20,7 +22,9 @@ function parseRiff(body: any): Riff | string {
   if (typeof id !== 'string' || id.length === 0 || id.length > 64) return 'Invalid id';
   if (typeof filename !== 'string' || !RIFF_FILENAME_RE.test(filename)) return 'Invalid filename';
   if (s3Key !== `riffs/${filename}`) return 's3Key must be riffs/<filename>';
-  if (typeof recordedAt !== 'string' || Number.isNaN(new Date(recordedAt).getTime())) return 'Invalid recordedAt';
+  if (typeof recordedAt !== 'string' || !ISO_DATE_TIME_RE.test(recordedAt) || Number.isNaN(new Date(recordedAt).getTime())) {
+    return 'recordedAt must be an ISO 8601 date-time with a timezone';
+  }
   if (typeof durationSeconds !== 'number' || !Number.isFinite(durationSeconds) || durationSeconds < 0 || durationSeconds > 600) {
     return 'Invalid durationSeconds';
   }
