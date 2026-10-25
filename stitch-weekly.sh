@@ -93,20 +93,48 @@ if [[ $REPLY =~ ^[Yy]$ ]]; then
   DIGEST_KEY="digests/week-$TODAY.m4a"
   aws s3 cp "$OUTPUT_FILE" "s3://$S3_BUCKET/$DIGEST_KEY" --profile "$AWS_PROFILE"
 
-  # Update metadata with digest entry
-  node -e "
-    const fs = require('fs');
-    const meta = require('$TMPDIR/metadata.json');
-    if (!meta.digests) meta.digests = [];
-    meta.digests.push({
-      weekOf: '$TODAY',
-      s3Key: '$DIGEST_KEY',
-      riffCount: $COUNT,
-      totalDurationSeconds: $DURATION,
-      createdAt: new Date().toISOString()
-    });
-    fs.writeFileSync('$TMPDIR/metadata.json', JSON.stringify(meta, null, 2));
-  "
-  aws s3 cp "$TMPDIR/metadata.json" "s3://$S3_BUCKET/metadata.json" --profile "$AWS_PROFILE"
+  # Add the digest entry to the *current* metadata.json, not the copy downloaded at the start.
+  # The conditional write (--if-match) fails if anything changed since we read it, e.g. a riff
+  # saved from the phone while this script was waiting, and we retry on the fresh copy.
+  LATEST="$TMPDIR/latest-metadata.json"
+  UPDATED=false
+  for attempt in 1 2 3 4 5; do
+    ETAG=$(aws s3api get-object --bucket "$S3_BUCKET" --key metadata.json "$LATEST" \
+      --profile "$AWS_PROFILE" --query ETag --output text)
+
+    META_FILE="$LATEST" DIGEST_KEY="$DIGEST_KEY" WEEK_OF="$TODAY" RIFF_COUNT="$COUNT" DURATION="$DURATION" node -e '
+      const fs = require("fs");
+      const env = process.env;
+      const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
+      // Re-running on the same day replaces that day'"'"'s entry instead of duplicating it.
+      meta.digests = (meta.digests || []).filter((d) => d.s3Key !== env.DIGEST_KEY);
+      meta.digests.push({
+        weekOf: env.WEEK_OF,
+        s3Key: env.DIGEST_KEY,
+        riffCount: Number(env.RIFF_COUNT),
+        totalDurationSeconds: Number(env.DURATION),
+        createdAt: new Date().toISOString(),
+      });
+      fs.writeFileSync(env.META_FILE, JSON.stringify(meta, null, 2));
+    '
+
+    if aws s3api put-object --bucket "$S3_BUCKET" --key metadata.json --body "$LATEST" \
+      --content-type application/json --if-match "$ETAG" --profile "$AWS_PROFILE" \
+      > /dev/null 2> "$TMPDIR/put-error.txt"; then
+      UPDATED=true
+      break
+    fi
+    if grep -q "PreconditionFailed\|ConditionalRequestConflict" "$TMPDIR/put-error.txt"; then
+      echo "    metadata.json changed while updating, retrying ($attempt/5)..."
+      continue
+    fi
+    cat "$TMPDIR/put-error.txt"
+    exit 1
+  done
+
+  if [ "$UPDATED" != true ]; then
+    echo "!! Uploaded the digest audio, but metadata.json kept changing. Re-run the script to add the entry."
+    exit 1
+  fi
   echo "==> Uploaded to s3://$S3_BUCKET/$DIGEST_KEY and updated metadata"
 fi
