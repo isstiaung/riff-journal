@@ -42,8 +42,8 @@
     import { initAuth } from '/js/auth.js';
     import { getRiffUrl } from '/js/api.js';
     import { playUrl, stopCurrent } from '/js/player.js';
+    import { allTags, escapeHtml, riffCardHtml } from '/js/util.js';
 
-    const TAGS = ['all', 'chords', 'scales', 'song', 'fingerpicking', 'strumming', 'noodling', 'riff', 'exercise'];
     let allRiffs = [];
     let activeTag = 'all';
 
@@ -55,8 +55,9 @@
 
     function renderFilters() {
       const bar = document.getElementById('filter-bar');
-      bar.innerHTML = TAGS.map(tag =>
-        `<span class="filter-chip ${tag === activeTag ? 'active' : ''}" data-tag="${tag}">${tag}</span>`
+      const tags = ['all', ...allTags(allRiffs)];
+      bar.innerHTML = tags.map(tag =>
+        `<span class="filter-chip ${tag === activeTag ? 'active' : ''}" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</span>`
       ).join('');
 
       bar.querySelectorAll('.filter-chip').forEach(chip => {
@@ -72,7 +73,7 @@
     function renderRiffs() {
       const filtered = activeTag === 'all'
         ? allRiffs
-        : allRiffs.filter(r => r.tags.includes(activeTag));
+        : allRiffs.filter(r => (r.tags || []).includes(activeTag));
 
       const container = document.getElementById('riff-list');
 
@@ -97,17 +98,8 @@
 
       container.innerHTML = groups.map(g => `
         <div class="week-group">
-          <div class="week-label">${g.label}</div>
-          ${g.riffs.map(riff => `
-            <div class="riff-card">
-              <div class="riff-header">
-                <span class="riff-date">${formatDate(riff.recordedAt)}</span>
-                <button class="riff-play" data-filename="${riff.filename}" data-label="▶ ${riff.durationSeconds}s">▶ ${riff.durationSeconds}s</button>
-              </div>
-              ${riff.tags.length ? `<div class="riff-tags">${riff.tags.map(t => `<span class="tag">${t}</span>`).join('')}</div>` : ''}
-              ${riff.note ? `<div class="riff-note">${escapeHtml(riff.note)}</div>` : ''}
-            </div>
-          `).join('')}
+          <div class="week-label">${escapeHtml(g.label)}</div>
+          ${g.riffs.map(riffCardHtml).join('')}
         </div>
       `).join('');
 
@@ -128,17 +120,6 @@
 
     function formatWeekLabel(date) {
       return `Week of ${date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}`;
-    }
-
-    function formatDate(iso) {
-      const d = new Date(iso);
-      return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    }
-
-    function escapeHtml(str) {
-      const div = document.createElement('div');
-      div.textContent = str;
-      return div.innerHTML;
     }
   </script>
 </body>

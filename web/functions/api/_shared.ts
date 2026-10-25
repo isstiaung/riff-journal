@@ -1,4 +1,5 @@
 import { AwsClient } from 'aws4fetch';
+import { computeStreaks } from './_streaks';
 
 export interface Env {
   AUTH_PASSWORD: string;
@@ -6,23 +7,87 @@ export interface Env {
   AWS_SECRET_ACCESS_KEY: string;
   AWS_REGION: string;
   S3_BUCKET_NAME: string;
+  // Optional, for local testing only: point at an S3-compatible mock (path-style),
+  // e.g. http://localhost:9000. Leave unset in production.
+  S3_ENDPOINT?: string;
+}
+
+export interface Riff {
+  id: string;
+  filename: string;
+  s3Key: string;
+  recordedAt: string;
+  durationSeconds: number;
+  tags: string[];
+  note: string;
+}
+
+export interface Metadata {
+  riffs: Riff[];
+  streaks: { currentStreak: number; longestStreak: number; lastRecordedDate: string };
+  digests: unknown[];
+  [extra: string]: unknown;
 }
 
 const COOKIE_NAME = 'riff-auth';
 export const COOKIE_MAX_AGE = 30 * 24 * 60 * 60; // 30 days
+const METADATA_KEY = 'metadata.json';
 
-export function isAuthenticated(request: Request, env: Env): boolean {
+// Audio object names we serve or accept, e.g. 2026-04-05_1712345678.m4a or week-2026-04-07.m4a.
+// Rejecting anything else keeps keys inside their prefix (no "..", no slashes).
+export const AUDIO_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.m4a$/;
+export const RIFF_FILENAME_RE = /^\d{4}-\d{2}-\d{2}_\d+\.m4a$/;
+
+// ---------- Auth ----------
+
+const encoder = new TextEncoder();
+
+function toHex(buf: ArrayBuffer): string {
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function sha256(value: string): Promise<ArrayBuffer> {
+  return crypto.subtle.digest('SHA-256', encoder.encode(value));
+}
+
+/** Constant-time comparison. Both sides are hashed first so lengths never leak. */
+export async function safeEqual(a: string, b: string): Promise<boolean> {
+  const [ha, hb] = await Promise.all([sha256(a), sha256(b)]);
+  const va = new Uint8Array(ha);
+  const vb = new Uint8Array(hb);
+  let diff = 0;
+  for (let i = 0; i < va.length; i++) diff |= va[i] ^ vb[i];
+  return diff === 0;
+}
+
+/**
+ * The cookie holds an HMAC derived from the password instead of the password itself.
+ * Changing AUTH_PASSWORD invalidates every existing session.
+ */
+export async function sessionToken(env: Env): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(env.AUTH_PASSWORD),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  return toHex(await crypto.subtle.sign('HMAC', key, encoder.encode('riff-journal-session-v1')));
+}
+
+export async function isAuthenticated(request: Request, env: Env): Promise<boolean> {
+  if (!env.AUTH_PASSWORD) return false;
   const cookie = request.headers.get('Cookie') || '';
-  const match = cookie.match(new RegExp(`${COOKIE_NAME}=([^;]+)`));
-  return match?.[1] === env.AUTH_PASSWORD;
+  const match = cookie.match(new RegExp(`(?:^|;\\s*)${COOKIE_NAME}=([^;]+)`));
+  if (!match) return false;
+  return safeEqual(match[1], await sessionToken(env));
 }
 
 export function unauthorizedResponse(): Response {
-  return new Response(
-    JSON.stringify({ error: 'Unauthorized' }),
-    { status: 401, headers: { 'Content-Type': 'application/json' } }
-  );
+  return jsonResponse({ error: 'Unauthorized' }, 401);
 }
+
+// ---------- S3 ----------
 
 export function getS3Client(env: Env): AwsClient {
   return new AwsClient({
@@ -30,11 +95,19 @@ export function getS3Client(env: Env): AwsClient {
     secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
     region: env.AWS_REGION,
     service: 's3',
+    // aws4fetch retries 5xx/429 up to 10 times by default (can take ~1 min).
+    // A few quick retries keep requests well inside the app's timeouts.
+    retries: 3,
+    initRetryMs: 100,
   });
 }
 
 export function getS3Url(env: Env, key: string): string {
-  return `https://${env.S3_BUCKET_NAME}.s3.${env.AWS_REGION}.amazonaws.com/${key}`;
+  const path = key.split('/').map(encodeURIComponent).join('/');
+  if (env.S3_ENDPOINT) {
+    return `${env.S3_ENDPOINT.replace(/\/+$/, '')}/${env.S3_BUCKET_NAME}/${path}`;
+  }
+  return `https://${env.S3_BUCKET_NAME}.s3.${env.AWS_REGION}.amazonaws.com/${path}`;
 }
 
 export async function generatePresignedUrl(env: Env, key: string): Promise<string> {
@@ -45,10 +118,88 @@ export async function generatePresignedUrl(env: Env, key: string): Promise<strin
   return signed.url;
 }
 
+export function emptyMetadata(): Metadata {
+  return {
+    riffs: [],
+    streaks: { currentStreak: 0, longestStreak: 0, lastRecordedDate: '' },
+    digests: [],
+  };
+}
+
+export class S3Error extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+
+/**
+ * Reads metadata.json. Returns etag = null only when the object genuinely does not exist (404).
+ * Any other failure throws, so callers never mistake an outage for "no riffs yet".
+ */
+export async function readMetadata(env: Env): Promise<{ metadata: Metadata; etag: string | null }> {
+  const res = await getS3Client(env).fetch(getS3Url(env, METADATA_KEY));
+  if (res.status === 404) {
+    return { metadata: emptyMetadata(), etag: null };
+  }
+  if (!res.ok) {
+    throw new S3Error(`S3 read failed: ${res.status}`, res.status);
+  }
+  const etag = res.headers.get('ETag');
+  const raw = (await res.json()) as Partial<Metadata>;
+  return { metadata: normalizeMetadata(raw), etag };
+}
+
+/**
+ * Writes metadata.json with an S3 conditional write.
+ * etag = string: only succeeds if nobody changed the file since it was read (If-Match).
+ * etag = null: only succeeds if the file still does not exist (If-None-Match: *).
+ * Returns false when the condition failed and the caller should re-read and retry.
+ */
+export async function writeMetadata(env: Env, metadata: Metadata, etag: string | null): Promise<boolean> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (etag) headers['If-Match'] = etag;
+  else headers['If-None-Match'] = '*';
+
+  const res = await getS3Client(env).fetch(getS3Url(env, METADATA_KEY), {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify(metadata, null, 2),
+  });
+  // 412: precondition failed. 409: a concurrent conditional write won the race.
+  if (res.status === 412 || res.status === 409) return false;
+  if (!res.ok) {
+    throw new S3Error(`S3 write failed: ${res.status} ${await res.text()}`, res.status);
+  }
+  return true;
+}
+
+export function normalizeMetadata(raw: Partial<Metadata> | null | undefined): Metadata {
+  const base = emptyMetadata();
+  const metadata: Metadata = {
+    ...base,
+    ...(raw ?? {}),
+    riffs: Array.isArray(raw?.riffs) ? raw!.riffs : [],
+    digests: Array.isArray(raw?.digests) ? raw!.digests : [],
+    streaks: { ...base.streaks, ...(raw?.streaks ?? {}) },
+  };
+  metadata.riffs = metadata.riffs.map((r) => ({ ...r, tags: Array.isArray(r.tags) ? r.tags : [], note: r.note ?? '' }));
+  return metadata;
+}
+
+/** Returns metadata with riffs newest-first and streaks recomputed for "now". */
+export function withLiveStreaks(metadata: Metadata): Metadata {
+  const riffs = [...metadata.riffs].sort(
+    (a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime()
+  );
+  return { ...metadata, riffs, streaks: computeStreaks(riffs, metadata.streaks?.longestStreak ?? 0) };
+}
+
+// ---------- Responses ----------
+
 export function jsonResponse(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json', ...extraHeaders },
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...extraHeaders },
   });
 }
 

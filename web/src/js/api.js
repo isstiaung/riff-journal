@@ -11,7 +11,7 @@ export async function fetchMetadata() {
 }
 
 export async function getRiffUrl(filename) {
-  const res = await fetch(`${API_BASE}/riff/${filename}`, { credentials: 'include' });
+  const res = await fetch(`${API_BASE}/riff/${encodeURIComponent(filename)}`, { credentials: 'include' });
   if (res.status === 401) {
     showAuthGate();
     return null;
@@ -22,7 +22,7 @@ export async function getRiffUrl(filename) {
 }
 
 export async function getDigestUrl(filename) {
-  const res = await fetch(`${API_BASE}/digest/${filename}`, { credentials: 'include' });
+  const res = await fetch(`${API_BASE}/digest/${encodeURIComponent(filename)}`, { credentials: 'include' });
   if (res.status === 401) {
     showAuthGate();
     return null;

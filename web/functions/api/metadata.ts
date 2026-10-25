@@ -1,63 +1,63 @@
-import { Env, isAuthenticated, unauthorizedResponse, getS3Client, getS3Url, jsonResponse, errorResponse } from './_shared';
-
-const EMPTY_METADATA = {
-  riffs: [],
-  streaks: { currentStreak: 0, longestStreak: 0, lastRecordedDate: '' },
-  digests: [],
-};
+import {
+  Env,
+  Metadata,
+  isAuthenticated,
+  unauthorizedResponse,
+  jsonResponse,
+  errorResponse,
+  readMetadata,
+  writeMetadata,
+  normalizeMetadata,
+  withLiveStreaks,
+} from './_shared';
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   const { request, env } = context;
 
-  if (!isAuthenticated(request, env)) {
+  if (!(await isAuthenticated(request, env))) {
     return unauthorizedResponse();
   }
 
   try {
-    const client = getS3Client(env);
-    const url = getS3Url(env, 'metadata.json');
-    const s3Response = await client.fetch(url);
-
-    if (!s3Response.ok) {
-      if (s3Response.status === 404 || s3Response.status === 403) {
-        return jsonResponse(EMPTY_METADATA);
-      }
-      throw new Error(`S3 error: ${s3Response.status}`);
-    }
-
-    const data = await s3Response.text();
-    return new Response(data, {
-      headers: { 'Content-Type': 'application/json' },
-    });
+    const { metadata } = await readMetadata(env);
+    return jsonResponse(withLiveStreaks(metadata));
   } catch (err: any) {
-    return errorResponse(err.message);
+    return errorResponse(err.message, 502);
   }
 };
 
+/**
+ * Replaces metadata.json wholesale. The app no longer uses this (it calls POST /api/riffs),
+ * but it is kept for manual fixes. Send If-Match with the ETag you read to avoid
+ * overwriting someone else's change.
+ */
 export const onRequestPut: PagesFunction<Env> = async (context) => {
   const { request, env } = context;
 
-  if (!isAuthenticated(request, env)) {
+  if (!(await isAuthenticated(request, env))) {
     return unauthorizedResponse();
   }
 
+  let body: Partial<Metadata>;
   try {
-    const body = await request.text();
-    const client = getS3Client(env);
-    const url = getS3Url(env, 'metadata.json');
+    body = (await request.json()) as Partial<Metadata>;
+  } catch {
+    return errorResponse('Body must be JSON', 400);
+  }
+  if (!body || typeof body !== 'object' || !Array.isArray(body.riffs)) {
+    return errorResponse('Body must be a metadata object with a riffs array', 400);
+  }
 
-    const s3Response = await client.fetch(url, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-    });
-
-    if (!s3Response.ok) {
-      throw new Error(`S3 error: ${s3Response.status}`);
+  try {
+    let etag = request.headers.get('If-Match');
+    if (!etag) {
+      // No precondition supplied: overwrite whatever is there now.
+      etag = (await readMetadata(env)).etag;
     }
-
+    const ok = await writeMetadata(env, normalizeMetadata(body), etag);
+    if (!ok) return errorResponse('metadata.json changed since it was read', 412);
     return jsonResponse({ ok: true });
   } catch (err: any) {
-    return errorResponse(err.message);
+    return errorResponse(err.message, 502);
   }
 };

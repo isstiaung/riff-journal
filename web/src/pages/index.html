@@ -66,14 +66,15 @@
   <script type="module">
     import { initAuth } from '/js/auth.js';
     import { getRiffUrl, getDigestUrl } from '/js/api.js';
-    import { playUrl, stopCurrent } from '/js/player.js';
+    import { playUrl } from '/js/player.js';
+    import { riffCardHtml } from '/js/util.js';
 
     initAuth((data) => {
       const streaks = data.streaks || {};
       const riffs = data.riffs || [];
       const digests = data.digests || [];
 
-      // Streak
+      // Streak (computed live by the API from the riffs)
       document.getElementById('streak-count').textContent = streaks.currentStreak || 0;
       document.getElementById('longest-streak').textContent = streaks.longestStreak || 0;
       document.getElementById('total-riffs').textContent = riffs.length;
@@ -91,16 +92,7 @@
       if (weekRiffs.length === 0) {
         container.innerHTML = '<div class="empty">No riffs this week yet.</div>';
       } else {
-        container.innerHTML = weekRiffs.map(riff => `
-          <div class="riff-card">
-            <div class="riff-header">
-              <span class="riff-date">${formatDate(riff.recordedAt)}</span>
-              <button class="riff-play" data-filename="${riff.filename}" data-label="▶ ${riff.durationSeconds}s">▶ ${riff.durationSeconds}s</button>
-            </div>
-            ${riff.tags.length ? `<div class="riff-tags">${riff.tags.map(t => `<span class="tag">${t}</span>`).join('')}</div>` : ''}
-            ${riff.note ? `<div class="riff-note">${escapeHtml(riff.note)}</div>` : ''}
-          </div>
-        `).join('');
+        container.innerHTML = weekRiffs.map(riffCardHtml).join('');
 
         container.querySelectorAll('.riff-play').forEach(btn => {
           btn.addEventListener('click', async () => {
@@ -126,17 +118,6 @@
         }
       }
     });
-
-    function formatDate(iso) {
-      const d = new Date(iso);
-      return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    }
-
-    function escapeHtml(str) {
-      const div = document.createElement('div');
-      div.textContent = str;
-      return div.innerHTML;
-    }
   </script>
 </body>
 </html>

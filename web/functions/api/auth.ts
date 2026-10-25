@@ -1,14 +1,21 @@
-import { Env, COOKIE_NAME, COOKIE_MAX_AGE, jsonResponse, errorResponse } from './_shared';
+import { Env, COOKIE_NAME, COOKIE_MAX_AGE, jsonResponse, errorResponse, safeEqual, sessionToken } from './_shared';
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   const { request, env } = context;
-  const body = await request.json() as { password?: string };
 
-  if (body.password === env.AUTH_PASSWORD) {
-    return jsonResponse({ ok: true }, 200, {
-      'Set-Cookie': `${COOKIE_NAME}=${env.AUTH_PASSWORD}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${COOKIE_MAX_AGE}`,
-    });
+  let password: unknown;
+  try {
+    ({ password } = (await request.json()) as { password?: unknown });
+  } catch {
+    return errorResponse('Invalid request body', 400);
   }
 
-  return errorResponse('Invalid password', 403);
+  if (typeof password !== 'string' || !env.AUTH_PASSWORD || !(await safeEqual(password, env.AUTH_PASSWORD))) {
+    return errorResponse('Invalid password', 403);
+  }
+
+  const token = await sessionToken(env);
+  return jsonResponse({ ok: true }, 200, {
+    'Set-Cookie': `${COOKIE_NAME}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${COOKIE_MAX_AGE}`,
+  });
 };

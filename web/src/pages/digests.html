@@ -37,7 +37,8 @@
   <script type="module">
     import { initAuth } from '/js/auth.js';
     import { getDigestUrl } from '/js/api.js';
-    import { playUrl, stopCurrent } from '/js/player.js';
+    import { playUrl } from '/js/player.js';
+    import { escapeHtml } from '/js/util.js';
 
     initAuth((data) => {
       const digests = (data.digests || []).slice().reverse();
@@ -49,21 +50,20 @@
       }
 
       container.innerHTML = digests.map(d => {
-        const totalMin = (d.totalDurationSeconds / 60).toFixed(1);
-        const weekDate = d.weekOf;
-        const weekStart = getWeekStart(new Date(weekDate));
+        const totalMin = ((Number(d.totalDurationSeconds) || 0) / 60).toFixed(1);
+        const weekStart = getWeekStart(new Date(d.weekOf));
         const weekEnd = new Date(weekStart);
         weekEnd.setDate(weekEnd.getDate() + 6);
         const dateRange = `${formatShort(weekStart)} — ${formatShort(weekEnd)}`;
-        const filename = d.s3Key.replace('digests/', '');
+        const filename = escapeHtml(String(d.s3Key || '').replace('digests/', ''));
 
         return `
           <div class="digest-card">
             <div class="digest-header">
-              <span class="digest-title">${dateRange}</span>
+              <span class="digest-title">${escapeHtml(dateRange)}</span>
             </div>
             <div class="digest-stats">
-              ${d.riffCount} riffs &middot; ${totalMin} min
+              ${Number(d.riffCount) || 0} riffs &middot; ${totalMin} min
             </div>
             <div class="digest-actions">
               <button class="btn-play" data-filename="${filename}" data-label="▶ Play">▶ Play</button>
