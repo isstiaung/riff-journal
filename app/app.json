@@ -39,7 +39,8 @@
         {
           "icon": "./assets/icon.png"
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "extra": {
       "router": {},

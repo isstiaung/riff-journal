@@ -1,28 +1,34 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   Pressable,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, FontSize, Spacing } from '../../src/constants/theme';
 import { loadJournal, Journal } from '../../src/services/journal';
-import { syncPendingUploads } from '../../src/services/offlineQueue';
+import { isSyncing, subscribeToQueue, syncPendingUploads } from '../../src/services/offlineQueue';
 import { hasRecordedToday } from '../../src/utils/streaks';
+
+function riffCount(n: number): string {
+  return n === 1 ? '1 riff' : `${n} riffs`;
+}
 
 export default function HomeScreen() {
   const router = useRouter();
   const [journal, setJournal] = useState<Journal | null>(null);
   const [loading, setLoading] = useState(true);
-  const [syncing, setSyncing] = useState(false);
+  const [syncing, setSyncing] = useState(isSyncing());
+  const redrawTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const refresh = useCallback(async (): Promise<Journal | null> => {
+  const refresh = useCallback(async (network: boolean): Promise<Journal | null> => {
     try {
-      const data = await loadJournal();
+      const data = await loadJournal({ network });
       setJournal(data);
       return data;
     } catch {
@@ -32,29 +38,42 @@ export default function HomeScreen() {
     }
   }, []);
 
-  const sync = useCallback(async () => {
-    setSyncing(true);
-    try {
-      const result = await syncPendingUploads();
-      if (result.synced > 0) await refresh();
-    } catch {
-      // Stays queued; retried on next focus or app open.
-    } finally {
-      setSyncing(false);
-    }
+  // Redraw whenever the upload queue changes, whichever part of the app ran the sync.
+  // Uses the cached server copy, so this never hits the network.
+  useEffect(() => {
+    const unsubscribe = subscribeToQueue(() => {
+      setSyncing(isSyncing());
+      if (redrawTimer.current) clearTimeout(redrawTimer.current);
+      redrawTimer.current = setTimeout(() => refresh(false), 150);
+    });
+    return () => {
+      unsubscribe();
+      if (redrawTimer.current) clearTimeout(redrawTimer.current);
+    };
   }, [refresh]);
 
   useFocusEffect(
     useCallback(() => {
-      refresh().then((data) => {
-        if (data && data.pendingCount > 0) sync();
+      refresh(true).then((data) => {
+        if (data && data.pendingCount > 0) syncPendingUploads().catch(() => undefined);
       });
-    }, [refresh, sync])
+    }, [refresh])
   );
 
   const handleRecord = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     router.push('/record');
+  };
+
+  const handlePendingPress = () => {
+    if (journal?.pendingError) {
+      Alert.alert("Couldn't upload", journal.pendingError, [
+        { text: 'Close', style: 'cancel' },
+        { text: 'Retry', onPress: () => syncPendingUploads().catch(() => undefined) },
+      ]);
+      return;
+    }
+    syncPendingUploads().catch(() => undefined);
   };
 
   if (loading) {
@@ -69,6 +88,11 @@ export default function HomeScreen() {
   const recordedToday = streaks ? hasRecordedToday(streaks) : false;
   const totalRiffs = journal?.riffs.length ?? 0;
   const pendingCount = journal?.pendingCount ?? 0;
+
+  let pendingText = '';
+  if (syncing) pendingText = `Uploading ${riffCount(pendingCount)}…`;
+  else if (journal?.pendingError) pendingText = `${riffCount(pendingCount)} couldn't upload · Tap for details`;
+  else pendingText = `${riffCount(pendingCount)} waiting to upload · Tap to retry`;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -103,15 +127,18 @@ export default function HomeScreen() {
 
       {/* Upload queue / offline status */}
       {pendingCount > 0 && (
-        <Pressable style={styles.pendingBanner} onPress={sync} disabled={syncing}>
+        <Pressable
+          style={[styles.pendingBanner, journal?.pendingError && !syncing ? styles.pendingBannerError : null]}
+          onPress={handlePendingPress}
+          disabled={syncing}
+        >
           {syncing ? (
             <ActivityIndicator size="small" color={Colors.accent} />
           ) : (
-            <Text style={styles.pendingIcon}>⏳</Text>
+            <Text style={styles.pendingIcon}>{journal?.pendingError ? '⚠️' : '⏳'}</Text>
           )}
-          <Text style={styles.pendingText}>
-            {pendingCount === 1 ? '1 riff' : `${pendingCount} riffs`} waiting to upload
-            {syncing ? '' : ' · Tap to retry'}
+          <Text style={[styles.pendingText, journal?.pendingError && !syncing ? styles.pendingTextError : null]}>
+            {pendingText}
           </Text>
         </Pressable>
       )}
@@ -213,6 +240,12 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: Colors.accentDim,
+  },
+  pendingBannerError: {
+    borderColor: Colors.error,
+  },
+  pendingTextError: {
+    color: Colors.error,
   },
   pendingIcon: {
     fontSize: FontSize.sm,

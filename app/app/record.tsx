@@ -28,7 +28,7 @@ import {
 } from '../src/constants/config';
 import { RECORDING_OPTIONS, enterRecordingMode, enterPlaybackMode } from '../src/services/audio';
 import { Riff } from '../src/services/metadata';
-import { queueRiff, syncPendingUploads, getPendingUploads } from '../src/services/offlineQueue';
+import { queueRiff, syncPendingUploads } from '../src/services/offlineQueue';
 import { getTodayIST } from '../src/utils/streaks';
 import { deleteFileQuietly } from '../src/utils/files';
 import ProgressRing from '../src/components/ProgressRing';
@@ -227,20 +227,11 @@ export default function RecordScreen() {
       return;
     }
 
-    await syncPendingUploads().catch(() => undefined);
-    const stillQueued = (await getPendingUploads()).some((p) => p.riff.id === riff.id);
-
+    // The riff is safe on the phone now. Upload in the background; Home shows the progress
+    // and keeps retrying, so a slow network never traps the user on this screen.
+    syncPendingUploads().catch(() => undefined);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    if (stillQueued) {
-      Alert.alert(
-        'Saved on your phone',
-        "Couldn't upload right now. Your riff will upload automatically when you're back online.",
-        [{ text: 'OK', onPress: () => router.back() }],
-        { cancelable: false }
-      );
-    } else {
-      router.back();
-    }
+    router.back();
   };
 
   const remainingSecs = Math.max(0, Math.ceil((MAX_MS - recorderState.durationMillis) / 1000));
@@ -408,7 +399,7 @@ export default function RecordScreen() {
       {phase === 'saving' && (
         <View style={styles.savingArea}>
           <ActivityIndicator size="large" color={Colors.accent} />
-          <Text style={styles.savingText}>Uploading riff...</Text>
+          <Text style={styles.savingText}>Saving riff...</Text>
         </View>
       )}
     </SafeAreaView>

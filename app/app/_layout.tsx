@@ -1,20 +1,41 @@
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
+import NetInfo from '@react-native-community/netinfo';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Colors } from '../src/constants/theme';
 import { syncPendingUploads } from '../src/services/offlineQueue';
 import { ensureReminderScheduled } from '../src/services/notifications';
 
+function syncQuietly() {
+  syncPendingUploads().catch(() => undefined);
+}
+
 export default function RootLayout() {
   useEffect(() => {
-    // Upload anything recorded offline, on launch and whenever the app comes back to the foreground.
-    syncPendingUploads().catch(() => undefined);
+    // Upload anything recorded offline: on launch, when the app returns to the foreground,
+    // and as soon as the connection comes back.
+    syncQuietly();
     ensureReminderScheduled();
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') syncPendingUploads().catch(() => undefined);
+
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        syncQuietly();
+        ensureReminderScheduled();
+      }
     });
-    return () => sub.remove();
+
+    let wasOnline: boolean | null = null;
+    const unsubscribeNet = NetInfo.addEventListener((state) => {
+      const online = state.isConnected === true && state.isInternetReachable !== false;
+      if (online && wasOnline === false) syncQuietly();
+      wasOnline = online;
+    });
+
+    return () => {
+      appStateSub.remove();
+      unsubscribeNet();
+    };
   }, []);
 
   return (

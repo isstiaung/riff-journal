@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useMemo } from 'react';
+import { useState, useCallback, useRef, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
-import { format, parseISO, startOfWeek } from 'date-fns';
+import { format, startOfWeek } from 'date-fns';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, FontSize, Spacing, TAGS } from '../../src/constants/theme';
 import { Riff } from '../../src/services/metadata';
@@ -18,6 +18,8 @@ import { loadJournal, Journal } from '../../src/services/journal';
 import { getRiffUrl } from '../../src/services/api';
 import { enterPlaybackMode } from '../../src/services/audio';
 import { fileExists } from '../../src/utils/files';
+import { formatRiffDate, parseRiffDate } from '../../src/utils/dates';
+import { subscribeToQueue } from '../../src/services/offlineQueue';
 
 interface WeekGroup {
   weekLabel: string;
@@ -48,15 +50,18 @@ export default function TimelineScreen() {
     setPlayingId(null);
   }, []);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (network = true) => {
     try {
-      setJournal(await loadJournal());
+      setJournal(await loadJournal({ network }));
     } catch {
       // Keep whatever was shown before
     } finally {
       setLoading(false);
     }
   }, []);
+
+  // Redraw from the cached copy (no network) when the upload queue changes.
+  useEffect(() => subscribeToQueue(() => loadData(false)), [loadData]);
 
   useFocusEffect(
     useCallback(() => {
@@ -120,13 +125,14 @@ export default function TimelineScreen() {
   // Group by week
   const weekGroups: WeekGroup[] = [];
   for (const riff of filteredRiffs) {
-    const weekStart = startOfWeek(parseISO(riff.recordedAt), { weekStartsOn: 1 });
+    const date = parseRiffDate(riff.recordedAt);
+    const weekStart = date ? startOfWeek(date, { weekStartsOn: 1 }) : new Date(0);
     const existing = weekGroups.find((g) => g.weekStart.getTime() === weekStart.getTime());
     if (existing) {
       existing.riffs.push(riff);
     } else {
       weekGroups.push({
-        weekLabel: `Week of ${format(weekStart, 'MMMM d, yyyy')}`,
+        weekLabel: date ? `Week of ${format(weekStart, 'MMMM d, yyyy')}` : 'Unknown date',
         weekStart,
         riffs: [riff],
       });
@@ -201,7 +207,7 @@ export default function TimelineScreen() {
                 >
                   <View style={styles.riffHeader}>
                     <Text style={styles.riffDate}>
-                      {format(parseISO(riff.recordedAt), 'EEE, MMM d · h:mm a')}
+                      {formatRiffDate(riff.recordedAt, 'EEE, MMM d · h:mm a')}
                     </Text>
                     <Text style={styles.riffDuration}>
                       {playingId === riff.id ? '⏹' : '▶️'} {riff.durationSeconds}s

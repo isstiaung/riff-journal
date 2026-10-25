@@ -1,14 +1,17 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  TextInput,
   Pressable,
   Alert,
   ScrollView,
   Switch,
+  Linking,
+  Platform,
 } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import DateTimePicker, { DateTimePickerAndroid, DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -18,73 +21,93 @@ import { fetchMetadata } from '../../src/services/metadata';
 import {
   applyReminder,
   formatReminderTime,
+  getNotificationPermission,
   getReminderSettings,
   saveReminderSettings,
+  NotificationPermission,
   ReminderResult,
   ReminderSettings,
 } from '../../src/services/notifications';
 import { DEFAULT_REMINDER } from '../../src/constants/config';
 
-function reminderAlert(result: ReminderResult, settings: ReminderSettings) {
-  if (result === 'scheduled') {
-    Alert.alert('Saved', `Daily reminder set for ${formatReminderTime(settings.hour, settings.minute)}`);
-  } else if (result === 'denied') {
-    Alert.alert('Permission needed', 'Allow notifications for Riff Journal in Android settings to get reminders.');
+function explainResult(result: ReminderResult) {
+  if (result === 'denied' || result === 'blocked') {
+    Alert.alert(
+      'Notifications are off',
+      'Allow notifications for Riff Journal in Android settings to get your daily reminder.',
+      [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Open settings', onPress: () => Linking.openSettings() },
+      ]
+    );
   } else if (result === 'unavailable') {
     Alert.alert('Note', "Notifications require a development build and won't work in Expo Go.");
   }
 }
 
 export default function SettingsScreen() {
-  // Saved settings, and the text currently in the time fields (validated on Save).
   const [saved, setSaved] = useState<ReminderSettings>({ enabled: true, ...DEFAULT_REMINDER });
-  const [hourText, setHourText] = useState(String(DEFAULT_REMINDER.hour));
-  const [minuteText, setMinuteText] = useState(String(DEFAULT_REMINDER.minute).padStart(2, '0'));
+  const [permission, setPermission] = useState<NotificationPermission | null>(null);
+  const [showIosPicker, setShowIosPicker] = useState(false);
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
 
+  const refreshPermission = useCallback(async () => {
+    setPermission(await getNotificationPermission());
+  }, []);
+
   useEffect(() => {
-    loadSettings();
+    getReminderSettings().then(setSaved);
     testConnection();
   }, []);
 
-  const loadSettings = async () => {
-    const settings = await getReminderSettings();
-    setSaved(settings);
-    setHourText(String(settings.hour));
-    setMinuteText(String(settings.minute).padStart(2, '0'));
-  };
+  // Re-check when returning from Android settings
+  useFocusEffect(
+    useCallback(() => {
+      refreshPermission();
+    }, [refreshPermission])
+  );
 
   const testConnection = async () => {
     setApiConnected(null);
     setApiConnected(await checkApiConnection());
   };
 
-  const saveReminderTime = async () => {
-    const hour = Number(hourText);
-    const minute = Number(minuteText);
-    if (!/^\d{1,2}$/.test(hourText) || hour > 23 || !/^\d{1,2}$/.test(minuteText) || minute > 59) {
-      Alert.alert('Invalid time', 'Enter an hour from 0 to 23 and minutes from 0 to 59.');
-      return;
-    }
-    const next = { ...saved, hour, minute };
-    await saveReminderSettings(next);
-    setSaved(next);
-    setHourText(String(hour));
-    setMinuteText(String(minute).padStart(2, '0'));
-
-    if (!next.enabled) {
-      Alert.alert('Saved', 'Reminder time saved. Turn the reminder on to get notified.');
-      return;
-    }
-    reminderAlert(await applyReminder(next), next);
-  };
-
-  const toggleReminder = async (enabled: boolean) => {
-    const next = { ...saved, enabled };
+  const update = async (next: ReminderSettings) => {
     setSaved(next);
     await saveReminderSettings(next);
     const result = await applyReminder(next);
-    if (result !== 'scheduled' && result !== 'cancelled') reminderAlert(result, next);
+    await refreshPermission();
+    explainResult(result);
+    return result;
+  };
+
+  const onTimePicked = async (event: DateTimePickerEvent, date?: Date) => {
+    setShowIosPicker(false);
+    if (event.type !== 'set' || !date) return;
+    // The picker's hour and minute are taken as IST wall-clock time.
+    const next = { ...saved, hour: date.getHours(), minute: date.getMinutes() };
+    const result = await update(next);
+    if (result === 'scheduled') {
+      Alert.alert('Saved', `Daily reminder set for ${formatReminderTime(next.hour, next.minute)} IST`);
+    }
+  };
+
+  const pickerValue = () => {
+    const value = new Date();
+    value.setHours(saved.hour, saved.minute, 0, 0);
+    return value;
+  };
+
+  const openTimePicker = () => {
+    if (Platform.OS === 'android') {
+      DateTimePickerAndroid.open({ value: pickerValue(), mode: 'time', is24Hour: false, onChange: onTimePicked });
+    } else {
+      setShowIosPicker(true);
+    }
+  };
+
+  const toggleReminder = async (enabled: boolean) => {
+    await update({ ...saved, enabled });
   };
 
   const exportData = async () => {
@@ -107,9 +130,15 @@ export default function SettingsScreen() {
     }
   };
 
+  const timeLabel = `${formatReminderTime(saved.hour, saved.minute)} IST`;
+  let summary = `Reminds you every day at ${timeLabel}`;
+  if (!saved.enabled) summary = 'Reminder is off';
+  else if (permission === 'denied' || permission === 'blocked') summary = 'Notifications are blocked for Riff Journal, so no reminder will show.';
+  else if (permission === 'unavailable') summary = 'Reminders need a development build.';
+
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Settings</Text>
 
         {/* Daily Reminder */}
@@ -123,39 +152,19 @@ export default function SettingsScreen() {
               thumbColor={saved.enabled ? Colors.accent : Colors.textMuted}
             />
           </View>
-          <View style={styles.timeRow}>
-            <View style={styles.timeInput}>
-              <Text style={styles.timeLabel}>Hour (0-23)</Text>
-              <TextInput
-                style={styles.input}
-                keyboardType="number-pad"
-                value={hourText}
-                onChangeText={(t) => setHourText(t.replace(/\D/g, ''))}
-                selectTextOnFocus
-                maxLength={2}
-              />
-            </View>
-            <Text style={styles.timeSeparator}>:</Text>
-            <View style={styles.timeInput}>
-              <Text style={styles.timeLabel}>Min</Text>
-              <TextInput
-                style={styles.input}
-                keyboardType="number-pad"
-                value={minuteText}
-                onChangeText={(t) => setMinuteText(t.replace(/\D/g, ''))}
-                selectTextOnFocus
-                maxLength={2}
-              />
-            </View>
-            <Pressable style={styles.saveTimeBtn} onPress={saveReminderTime}>
-              <Text style={styles.saveTimeBtnText}>Save</Text>
+          <Pressable style={styles.timeButton} onPress={openTimePicker}>
+            <Text style={styles.timeButtonLabel}>Reminder time</Text>
+            <Text style={styles.timeButtonValue}>{timeLabel}</Text>
+          </Pressable>
+          {showIosPicker && (
+            <DateTimePicker value={pickerValue()} mode="time" display="spinner" onChange={onTimePicked} />
+          )}
+          <Text style={styles.reminderSummary}>{summary}</Text>
+          {saved.enabled && (permission === 'denied' || permission === 'blocked') && (
+            <Pressable onPress={() => Linking.openSettings()}>
+              <Text style={styles.retryText}>Open Android settings</Text>
             </Pressable>
-          </View>
-          <Text style={styles.reminderSummary}>
-            {saved.enabled
-              ? `Reminds you every day at ${formatReminderTime(saved.hour, saved.minute)}`
-              : 'Reminder is off'}
-          </Text>
+          )}
         </View>
 
         {/* Export */}
@@ -242,45 +251,23 @@ const styles = StyleSheet.create({
     color: Colors.text,
     marginBottom: Spacing.sm,
   },
-  timeRow: {
+  timeButton: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: Spacing.sm,
-  },
-  timeInput: {
+    justifyContent: 'space-between',
     alignItems: 'center',
-  },
-  timeLabel: {
-    fontSize: FontSize.xs,
-    color: Colors.textMuted,
-    marginBottom: Spacing.xs,
-  },
-  timeSeparator: {
-    fontSize: FontSize.xl,
-    color: Colors.text,
-    fontWeight: '700',
-    marginBottom: Spacing.sm,
-  },
-  input: {
     backgroundColor: Colors.surfaceLight,
-    color: Colors.text,
-    fontSize: FontSize.lg,
-    padding: Spacing.sm,
-    borderRadius: 8,
-    textAlign: 'center',
-    minWidth: 60,
-  },
-  saveTimeBtn: {
-    backgroundColor: Colors.accent,
+    paddingVertical: Spacing.md,
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
     borderRadius: 8,
-    marginLeft: Spacing.sm,
   },
-  saveTimeBtnText: {
-    color: Colors.white,
+  timeButtonLabel: {
+    fontSize: FontSize.md,
+    color: Colors.textSecondary,
+  },
+  timeButtonValue: {
+    fontSize: FontSize.lg,
     fontWeight: '700',
-    fontSize: FontSize.sm,
+    color: Colors.accent,
   },
   reminderSummary: {
     fontSize: FontSize.sm,

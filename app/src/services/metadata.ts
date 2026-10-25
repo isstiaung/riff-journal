@@ -54,6 +54,9 @@ export function normalizeMetadata(raw: any): Metadata {
   };
 }
 
+// In-memory copy of the latest server metadata, kept in step with the persisted cache.
+let memoryCache: Metadata | null = null;
+
 /** Loads metadata from the API and caches it. Throws if the API can't be reached or errors. */
 export async function fetchMetadata(): Promise<Metadata> {
   const metadata = normalizeMetadata(await fetchMetadataFromApi());
@@ -61,18 +64,27 @@ export async function fetchMetadata(): Promise<Metadata> {
   return metadata;
 }
 
+/** Updates the in-memory copy only. Cheap enough to call after every synced riff. */
+export function rememberServerMetadata(raw: unknown): void {
+  memoryCache = normalizeMetadata(raw);
+}
+
+/** Updates the in-memory copy and persists it for offline use. */
 export async function cacheServerMetadata(raw: unknown): Promise<void> {
+  memoryCache = normalizeMetadata(raw);
   try {
-    await AsyncStorage.setItem(SERVER_CACHE_KEY, JSON.stringify(normalizeMetadata(raw)));
+    await AsyncStorage.setItem(SERVER_CACHE_KEY, JSON.stringify(memoryCache));
   } catch {
     // Cache is best effort.
   }
 }
 
 export async function getCachedServerMetadata(): Promise<Metadata | null> {
+  if (memoryCache) return memoryCache;
   try {
     const data = await AsyncStorage.getItem(SERVER_CACHE_KEY);
-    return data ? normalizeMetadata(JSON.parse(data)) : null;
+    memoryCache = data ? normalizeMetadata(JSON.parse(data)) : null;
+    return memoryCache;
   } catch {
     return null;
   }

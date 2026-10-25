@@ -11,19 +11,29 @@ export interface Journal {
   /** riff id -> local file, for riffs that haven't finished uploading. */
   pendingLocalUris: Record<string, string>;
   pendingCount: number;
+  /** Why the server refused a queued riff, if it did. */
+  pendingError: string | null;
   /** true when the API couldn't be reached and the last cached copy is shown. */
   offline: boolean;
 }
 
-/** Everything the screens need, merging server data with the local upload queue. */
-export async function loadJournal(): Promise<Journal> {
+/**
+ * Everything the screens need, merging server data with the local upload queue.
+ * With network: false it only uses the cached server copy (no request), which is enough
+ * to redraw after the upload queue changes.
+ */
+export async function loadJournal({ network = true }: { network?: boolean } = {}): Promise<Journal> {
   let metadata: Metadata;
   let offline = false;
-  try {
-    metadata = await fetchMetadata();
-  } catch (err) {
-    console.warn('[journal] using cached data:', err);
-    offline = true;
+  if (network) {
+    try {
+      metadata = await fetchMetadata();
+    } catch (err) {
+      console.warn('[journal] using cached data:', err);
+      offline = true;
+      metadata = (await getCachedServerMetadata()) ?? emptyMetadata();
+    }
+  } else {
     metadata = (await getCachedServerMetadata()) ?? emptyMetadata();
   }
 
@@ -36,9 +46,11 @@ export async function loadJournal(): Promise<Journal> {
     if (!onServer.has(p.riff.id)) queuedOnly.push(p.riff);
   }
 
-  const riffs = [...queuedOnly, ...metadata.riffs].sort(
-    (a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime()
-  );
+  const time = (r: Riff) => {
+    const t = new Date(r.recordedAt).getTime();
+    return Number.isNaN(t) ? 0 : t;
+  };
+  const riffs = [...queuedOnly, ...metadata.riffs].sort((a, b) => time(b) - time(a));
 
   return {
     riffs,
@@ -46,6 +58,7 @@ export async function loadJournal(): Promise<Journal> {
     digests: metadata.digests,
     pendingLocalUris,
     pendingCount: pending.length,
+    pendingError: pending.find((p) => p.lastError)?.lastError ?? null,
     offline,
   };
 }
