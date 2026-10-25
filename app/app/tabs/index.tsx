@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -10,46 +10,46 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, FontSize, Spacing } from '../../src/constants/theme';
-import { fetchMetadata, Metadata } from '../../src/services/metadata';
-import { getLocalMetadataCopy } from '../../src/services/offlineQueue';
+import { loadJournal, Journal } from '../../src/services/journal';
+import { syncPendingUploads } from '../../src/services/offlineQueue';
 import { hasRecordedToday } from '../../src/utils/streaks';
 
 export default function HomeScreen() {
   const router = useRouter();
-  const [metadata, setMetadata] = useState<Metadata | null>(null);
+  const [journal, setJournal] = useState<Journal | null>(null);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
 
-  const loadMetadata = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<Journal | null> => {
     try {
-      // Try remote first, fall back to local
-      let data: Metadata | null = null;
-      try {
-        data = await fetchMetadata();
-      } catch {
-        data = await getLocalMetadataCopy();
-      }
-      setMetadata(
-        data ?? {
-          riffs: [],
-          streaks: { currentStreak: 0, longestStreak: 0, lastRecordedDate: '' },
-          digests: [],
-        }
-      );
+      const data = await loadJournal();
+      setJournal(data);
+      return data;
     } catch {
-      setMetadata({
-        riffs: [],
-        streaks: { currentStreak: 0, longestStreak: 0, lastRecordedDate: '' },
-        digests: [],
-      });
+      return null;
     } finally {
       setLoading(false);
     }
   }, []);
 
+  const sync = useCallback(async () => {
+    setSyncing(true);
+    try {
+      const result = await syncPendingUploads();
+      if (result.synced > 0) await refresh();
+    } catch {
+      // Stays queued; retried on next focus or app open.
+    } finally {
+      setSyncing(false);
+    }
+  }, [refresh]);
+
   useFocusEffect(
     useCallback(() => {
-      loadMetadata();
-    }, [loadMetadata])
+      refresh().then((data) => {
+        if (data && data.pendingCount > 0) sync();
+      });
+    }, [refresh, sync])
   );
 
   const handleRecord = () => {
@@ -65,9 +65,10 @@ export default function HomeScreen() {
     );
   }
 
-  const streaks = metadata?.streaks;
-  const recordedToday = hasRecordedToday(streaks?.lastRecordedDate ?? '');
-  const totalRiffs = metadata?.riffs.length ?? 0;
+  const streaks = journal?.streaks;
+  const recordedToday = streaks ? hasRecordedToday(streaks) : false;
+  const totalRiffs = journal?.riffs.length ?? 0;
+  const pendingCount = journal?.pendingCount ?? 0;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -99,6 +100,24 @@ export default function HomeScreen() {
           {recordedToday ? '✓ Recorded today' : 'No riff yet today'}
         </Text>
       </View>
+
+      {/* Upload queue / offline status */}
+      {pendingCount > 0 && (
+        <Pressable style={styles.pendingBanner} onPress={sync} disabled={syncing}>
+          {syncing ? (
+            <ActivityIndicator size="small" color={Colors.accent} />
+          ) : (
+            <Text style={styles.pendingIcon}>⏳</Text>
+          )}
+          <Text style={styles.pendingText}>
+            {pendingCount === 1 ? '1 riff' : `${pendingCount} riffs`} waiting to upload
+            {syncing ? '' : ' · Tap to retry'}
+          </Text>
+        </Pressable>
+      )}
+      {journal?.offline && pendingCount === 0 && (
+        <Text style={styles.offlineText}>Offline · showing your last synced data</Text>
+      )}
 
       {/* Record Button */}
       <View style={styles.recordButtonContainer}>
@@ -183,6 +202,30 @@ const styles = StyleSheet.create({
     fontSize: FontSize.md,
     color: Colors.textSecondary,
     fontWeight: '500',
+  },
+  pendingBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginTop: Spacing.md,
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.accentDim,
+  },
+  pendingIcon: {
+    fontSize: FontSize.sm,
+  },
+  pendingText: {
+    fontSize: FontSize.sm,
+    color: Colors.accent,
+    fontWeight: '600',
+  },
+  offlineText: {
+    marginTop: Spacing.md,
+    fontSize: FontSize.xs,
+    color: Colors.textMuted,
   },
   recordButtonContainer: {
     flex: 1,

@@ -1,4 +1,5 @@
-import { fetchMetadataFromApi, saveMetadataToApi } from './api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { fetchMetadataFromApi } from './api';
 
 export interface Riff {
   id: string;
@@ -30,40 +31,49 @@ export interface Metadata {
   digests: Digest[];
 }
 
-const DEFAULT_METADATA: Metadata = {
-  riffs: [],
-  streaks: {
-    currentStreak: 0,
-    longestStreak: 0,
-    lastRecordedDate: '',
-  },
-  digests: [],
-};
+// Last metadata successfully loaded from the API, shown when offline.
+const SERVER_CACHE_KEY = 'serverMetadataCache';
 
-let cachedMetadata: Metadata | null = null;
-
-export async function fetchMetadata(): Promise<Metadata> {
-  const data = await fetchMetadataFromApi<Metadata>();
-  cachedMetadata = data ?? { ...DEFAULT_METADATA };
-  return cachedMetadata;
-}
-
-export async function saveMetadata(metadata: Metadata): Promise<void> {
-  cachedMetadata = metadata;
-  await saveMetadataToApi(metadata);
-}
-
-export function getCachedMetadata(): Metadata | null {
-  return cachedMetadata;
-}
-
-export function setCachedMetadata(metadata: Metadata): void {
-  cachedMetadata = metadata;
-}
-
-export function addRiffToMetadata(metadata: Metadata, riff: Riff): Metadata {
+export function emptyMetadata(): Metadata {
   return {
-    ...metadata,
-    riffs: [riff, ...metadata.riffs],
+    riffs: [],
+    streaks: { currentStreak: 0, longestStreak: 0, lastRecordedDate: '' },
+    digests: [],
   };
+}
+
+export function normalizeMetadata(raw: any): Metadata {
+  const base = emptyMetadata();
+  if (!raw || typeof raw !== 'object') return base;
+  return {
+    riffs: Array.isArray(raw.riffs)
+      ? raw.riffs.map((r: any) => ({ ...r, tags: Array.isArray(r.tags) ? r.tags : [], note: r.note ?? '' }))
+      : [],
+    streaks: { ...base.streaks, ...(raw.streaks ?? {}) },
+    digests: Array.isArray(raw.digests) ? raw.digests : [],
+  };
+}
+
+/** Loads metadata from the API and caches it. Throws if the API can't be reached or errors. */
+export async function fetchMetadata(): Promise<Metadata> {
+  const metadata = normalizeMetadata(await fetchMetadataFromApi());
+  await cacheServerMetadata(metadata);
+  return metadata;
+}
+
+export async function cacheServerMetadata(raw: unknown): Promise<void> {
+  try {
+    await AsyncStorage.setItem(SERVER_CACHE_KEY, JSON.stringify(normalizeMetadata(raw)));
+  } catch {
+    // Cache is best effort.
+  }
+}
+
+export async function getCachedServerMetadata(): Promise<Metadata | null> {
+  try {
+    const data = await AsyncStorage.getItem(SERVER_CACHE_KEY);
+    return data ? normalizeMetadata(JSON.parse(data)) : null;
+  } catch {
+    return null;
+  }
 }

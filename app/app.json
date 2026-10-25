@@ -29,7 +29,7 @@
     "plugins": [
       "expo-router",
       [
-        "expo-av",
+        "expo-audio",
         {
           "microphonePermission": "Riff Journal needs access to your microphone to record guitar riffs."
         }

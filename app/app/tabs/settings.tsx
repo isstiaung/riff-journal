@@ -9,21 +9,38 @@ import {
   ScrollView,
   Switch,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, FontSize, Spacing } from '../../src/constants/theme';
 import { checkApiConnection } from '../../src/services/api';
 import { fetchMetadata } from '../../src/services/metadata';
+import {
+  applyReminder,
+  formatReminderTime,
+  getReminderSettings,
+  saveReminderSettings,
+  ReminderResult,
+  ReminderSettings,
+} from '../../src/services/notifications';
+import { DEFAULT_REMINDER } from '../../src/constants/config';
 
-const REMINDER_TIME_KEY = 'reminderTime';
+function reminderAlert(result: ReminderResult, settings: ReminderSettings) {
+  if (result === 'scheduled') {
+    Alert.alert('Saved', `Daily reminder set for ${formatReminderTime(settings.hour, settings.minute)}`);
+  } else if (result === 'denied') {
+    Alert.alert('Permission needed', 'Allow notifications for Riff Journal in Android settings to get reminders.');
+  } else if (result === 'unavailable') {
+    Alert.alert('Note', "Notifications require a development build and won't work in Expo Go.");
+  }
+}
 
 export default function SettingsScreen() {
-  const [reminderHour, setReminderHour] = useState(21);
-  const [reminderMinute, setReminderMinute] = useState(0);
-  const [s3Connected, setS3Connected] = useState<boolean | null>(null);
-  const [reminderEnabled, setReminderEnabled] = useState(true);
+  // Saved settings, and the text currently in the time fields (validated on Save).
+  const [saved, setSaved] = useState<ReminderSettings>({ enabled: true, ...DEFAULT_REMINDER });
+  const [hourText, setHourText] = useState(String(DEFAULT_REMINDER.hour));
+  const [minuteText, setMinuteText] = useState(String(DEFAULT_REMINDER.minute).padStart(2, '0'));
+  const [apiConnected, setApiConnected] = useState<boolean | null>(null);
 
   useEffect(() => {
     loadSettings();
@@ -31,80 +48,43 @@ export default function SettingsScreen() {
   }, []);
 
   const loadSettings = async () => {
-    const savedTime = await AsyncStorage.getItem(REMINDER_TIME_KEY);
-    if (savedTime) {
-      const [h, m] = savedTime.split(':').map(Number);
-      setReminderHour(h);
-      setReminderMinute(m);
-    }
+    const settings = await getReminderSettings();
+    setSaved(settings);
+    setHourText(String(settings.hour));
+    setMinuteText(String(settings.minute).padStart(2, '0'));
   };
 
   const testConnection = async () => {
-    try {
-      const connected = await checkApiConnection();
-      setS3Connected(connected);
-    } catch {
-      setS3Connected(false);
-    }
+    setApiConnected(null);
+    setApiConnected(await checkApiConnection());
   };
 
   const saveReminderTime = async () => {
-    const timeStr = `${reminderHour}:${String(reminderMinute).padStart(2, '0')}`;
-    await AsyncStorage.setItem(REMINDER_TIME_KEY, timeStr);
-
-    if (reminderEnabled) {
-      await scheduleReminder(reminderHour, reminderMinute);
-    }
-    Alert.alert('Saved', `Daily reminder set for ${timeStr}`);
-  };
-
-  const getNotifications = async () => {
-    try {
-      return await import('expo-notifications');
-    } catch {
-      return null;
-    }
-  };
-
-  const scheduleReminder = async (hour: number, minute: number) => {
-    const Notifications = await getNotifications();
-    if (!Notifications) {
-      Alert.alert('Note', 'Notifications require a development build and won\'t work in Expo Go.');
+    const hour = Number(hourText);
+    const minute = Number(minuteText);
+    if (!/^\d{1,2}$/.test(hourText) || hour > 23 || !/^\d{1,2}$/.test(minuteText) || minute > 59) {
+      Alert.alert('Invalid time', 'Enter an hour from 0 to 23 and minutes from 0 to 59.');
       return;
     }
+    const next = { ...saved, hour, minute };
+    await saveReminderSettings(next);
+    setSaved(next);
+    setHourText(String(hour));
+    setMinuteText(String(minute).padStart(2, '0'));
 
-    const { status } = await Notifications.requestPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert('Permission needed', 'Notification permission is required for reminders.');
+    if (!next.enabled) {
+      Alert.alert('Saved', 'Reminder time saved. Turn the reminder on to get notified.');
       return;
     }
-
-    await Notifications.cancelAllScheduledNotificationsAsync();
-
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: '🎸 Time to riff!',
-        body: "Record today's riff to keep your streak going.",
-        sound: true,
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.DAILY,
-        hour,
-        minute,
-      },
-    });
+    reminderAlert(await applyReminder(next), next);
   };
 
   const toggleReminder = async (enabled: boolean) => {
-    setReminderEnabled(enabled);
-    const Notifications = await getNotifications();
-    if (!Notifications) return;
-
-    if (!enabled) {
-      await Notifications.cancelAllScheduledNotificationsAsync();
-    } else {
-      await scheduleReminder(reminderHour, reminderMinute);
-    }
+    const next = { ...saved, enabled };
+    setSaved(next);
+    await saveReminderSettings(next);
+    const result = await applyReminder(next);
+    if (result !== 'scheduled' && result !== 'cancelled') reminderAlert(result, next);
   };
 
   const exportData = async () => {
@@ -129,7 +109,7 @@ export default function SettingsScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>Settings</Text>
 
         {/* Daily Reminder */}
@@ -137,23 +117,21 @@ export default function SettingsScreen() {
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Daily Reminder</Text>
             <Switch
-              value={reminderEnabled}
+              value={saved.enabled}
               onValueChange={toggleReminder}
               trackColor={{ false: Colors.surfaceLight, true: Colors.accentDim }}
-              thumbColor={reminderEnabled ? Colors.accent : Colors.textMuted}
+              thumbColor={saved.enabled ? Colors.accent : Colors.textMuted}
             />
           </View>
           <View style={styles.timeRow}>
             <View style={styles.timeInput}>
-              <Text style={styles.timeLabel}>Hour</Text>
+              <Text style={styles.timeLabel}>Hour (0-23)</Text>
               <TextInput
                 style={styles.input}
                 keyboardType="number-pad"
-                value={String(reminderHour)}
-                onChangeText={(t) => {
-                  const n = parseInt(t) || 0;
-                  setReminderHour(Math.min(23, Math.max(0, n)));
-                }}
+                value={hourText}
+                onChangeText={(t) => setHourText(t.replace(/\D/g, ''))}
+                selectTextOnFocus
                 maxLength={2}
               />
             </View>
@@ -163,11 +141,9 @@ export default function SettingsScreen() {
               <TextInput
                 style={styles.input}
                 keyboardType="number-pad"
-                value={String(reminderMinute).padStart(2, '0')}
-                onChangeText={(t) => {
-                  const n = parseInt(t) || 0;
-                  setReminderMinute(Math.min(59, Math.max(0, n)));
-                }}
+                value={minuteText}
+                onChangeText={(t) => setMinuteText(t.replace(/\D/g, ''))}
+                selectTextOnFocus
                 maxLength={2}
               />
             </View>
@@ -175,6 +151,11 @@ export default function SettingsScreen() {
               <Text style={styles.saveTimeBtnText}>Save</Text>
             </Pressable>
           </View>
+          <Text style={styles.reminderSummary}>
+            {saved.enabled
+              ? `Reminds you every day at ${formatReminderTime(saved.hour, saved.minute)}`
+              : 'Reminder is off'}
+          </Text>
         </View>
 
         {/* Export */}
@@ -185,7 +166,7 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
 
-        {/* S3 Status */}
+        {/* API Status */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>API Connection</Text>
           <View style={styles.statusRow}>
@@ -194,18 +175,18 @@ export default function SettingsScreen() {
                 styles.statusDot,
                 {
                   backgroundColor:
-                    s3Connected === null
+                    apiConnected === null
                       ? Colors.textMuted
-                      : s3Connected
+                      : apiConnected
                         ? Colors.success
                         : Colors.error,
                 },
               ]}
             />
             <Text style={styles.statusText}>
-              {s3Connected === null
+              {apiConnected === null
                 ? 'Checking...'
-                : s3Connected
+                : apiConnected
                   ? 'Connected'
                   : 'Not connected'}
             </Text>
@@ -300,6 +281,11 @@ const styles = StyleSheet.create({
     color: Colors.white,
     fontWeight: '700',
     fontSize: FontSize.sm,
+  },
+  reminderSummary: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    marginTop: Spacing.md,
   },
   exportBtn: {
     backgroundColor: Colors.surfaceLight,

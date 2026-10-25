@@ -1,111 +1,147 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File, Directory, Paths } from 'expo-file-system';
-import { uploadRiff } from './api';
-import { Riff, fetchMetadata, saveMetadata, addRiffToMetadata, setCachedMetadata } from './metadata';
-import { updateStreaks } from '../utils/streaks';
+import { ApiError, addRiffToApi, uploadRiff } from './api';
+import { cacheServerMetadata, type Riff } from './metadata';
+import { deleteFileQuietly, fileExists } from '../utils/files';
+
+// Every saved riff goes through this queue: the recording is copied into app storage,
+// then uploaded and registered with the API. Riffs stay queued until both steps succeed.
 
 const PENDING_UPLOADS_KEY = 'pendingUploads';
-const LOCAL_METADATA_KEY = 'localMetadata';
+// Written by older app versions. The server now merges riffs itself (POST /api/riffs),
+// so this stale copy must never be pushed again.
+const LEGACY_LOCAL_METADATA_KEY = 'localMetadata';
 
 export interface PendingUpload {
   localUri: string;
   s3Key: string;
   riff: Riff;
+  /** true once the audio is on S3, so a retry only needs to register the riff. */
+  audioUploaded?: boolean;
 }
 
-export async function getPendingUploads(): Promise<PendingUpload[]> {
+export interface SyncResult {
+  synced: number;
+  failed: number;
+  remaining: number;
+}
+
+// Serialises read-modify-write of the pending list, so a save during a sync can't drop entries.
+let lock: Promise<unknown> = Promise.resolve();
+function withLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = lock.then(fn, fn);
+  lock = run.catch(() => undefined);
+  return run;
+}
+
+async function readPending(): Promise<PendingUpload[]> {
   const data = await AsyncStorage.getItem(PENDING_UPLOADS_KEY);
-  return data ? JSON.parse(data) : [];
+  if (!data) return [];
+  try {
+    const parsed = JSON.parse(data);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
-export async function addPendingUpload(upload: PendingUpload): Promise<void> {
-  const pending = await getPendingUploads();
-  pending.push(upload);
-  await AsyncStorage.setItem(PENDING_UPLOADS_KEY, JSON.stringify(pending));
+async function writePending(list: PendingUpload[]): Promise<void> {
+  await AsyncStorage.setItem(PENDING_UPLOADS_KEY, JSON.stringify(list));
 }
 
-export async function removePendingUpload(s3Key: string): Promise<void> {
-  const pending = await getPendingUploads();
-  const filtered = pending.filter((u) => u.s3Key !== s3Key);
-  await AsyncStorage.setItem(PENDING_UPLOADS_KEY, JSON.stringify(filtered));
+function updatePending(s3Key: string, change: (u: PendingUpload) => PendingUpload | null): Promise<void> {
+  return withLock(async () => {
+    const next: PendingUpload[] = [];
+    for (const u of await readPending()) {
+      if (u.s3Key !== s3Key) next.push(u);
+      else {
+        const changed = change(u);
+        if (changed) next.push(changed);
+      }
+    }
+    await writePending(next);
+  });
 }
 
-export async function saveLocalMetadataCopy(metadata: any): Promise<void> {
-  await AsyncStorage.setItem(LOCAL_METADATA_KEY, JSON.stringify(metadata));
+export function getPendingUploads(): Promise<PendingUpload[]> {
+  return readPending();
 }
 
-export async function getLocalMetadataCopy(): Promise<any | null> {
-  const data = await AsyncStorage.getItem(LOCAL_METADATA_KEY);
-  return data ? JSON.parse(data) : null;
+/** Copies a finished recording into permanent app storage and queues it for upload. */
+export async function queueRiff(sourceUri: string, riff: Riff): Promise<void> {
+  const riffsDir = new Directory(Paths.document, 'riffs');
+  if (!riffsDir.exists) riffsDir.create({ intermediates: true });
+
+  const dest = new File(riffsDir, riff.filename);
+  if (!dest.exists) new File(sourceUri).copy(dest);
+
+  const upload: PendingUpload = { localUri: dest.uri, s3Key: riff.s3Key, riff, audioUploaded: false };
+  await withLock(async () => {
+    const list = await readPending();
+    if (!list.some((u) => u.s3Key === upload.s3Key)) {
+      list.push(upload);
+      await writePending(list);
+    }
+  });
 }
 
-export async function syncPendingUploads(): Promise<{ synced: number; failed: number }> {
-  const pending = await getPendingUploads();
+async function runSync(): Promise<SyncResult> {
+  await AsyncStorage.removeItem(LEGACY_LOCAL_METADATA_KEY).catch(() => undefined);
+
+  const pending = (await readPending()).sort((a, b) => a.riff.recordedAt.localeCompare(b.riff.recordedAt));
   let synced = 0;
   let failed = 0;
 
   for (const upload of pending) {
     try {
-      const file = new File(upload.localUri);
-      if (!file.exists) {
-        await removePendingUpload(upload.s3Key);
-        continue;
+      if (!upload.audioUploaded) {
+        if (!fileExists(upload.localUri)) {
+          // The audio is gone, so this can never upload; keeping it would block the queue.
+          console.warn('[sync] local file missing, dropping', upload.s3Key);
+          await updatePending(upload.s3Key, () => null);
+          continue;
+        }
+        await uploadRiff(upload.localUri, upload.riff.filename);
+        await updatePending(upload.s3Key, (u) => ({ ...u, audioUploaded: true }));
       }
 
-      await uploadRiff(upload.localUri, upload.riff.filename);
-      await removePendingUpload(upload.s3Key);
+      await cacheServerMetadata(await addRiffToApi(upload.riff));
+      await updatePending(upload.s3Key, () => null);
+      deleteFileQuietly(upload.localUri);
       synced++;
-    } catch {
+    } catch (err) {
       failed++;
+      console.warn('[sync] failed for', upload.s3Key, err);
+      // Offline or timed out: the rest would fail the same way, so try again later.
+      if (!(err instanceof ApiError)) break;
     }
   }
 
-  // If we synced anything, push the latest metadata
-  if (synced > 0) {
-    try {
-      const localMeta = await getLocalMetadataCopy();
-      if (localMeta) {
-        await saveMetadata(localMeta);
-      }
-    } catch {
-      // Metadata sync will be retried next time
-    }
-  }
-
-  return { synced, failed };
+  return { synced, failed, remaining: (await readPending()).length };
 }
 
-export async function saveRiffLocally(
-  localUri: string,
-  s3Key: string,
-  riff: Riff
-): Promise<void> {
-  // Copy file to app's document directory for persistence
-  const riffsDir = new Directory(Paths.document, 'riffs');
-  if (!riffsDir.exists) {
-    riffsDir.create();
+let currentRun: Promise<SyncResult> | null = null;
+let followUpRun: Promise<SyncResult> | null = null;
+
+/**
+ * Uploads queued riffs. Safe to call often.
+ * If a run is already going it may have started before the newest riff was queued,
+ * so callers get one shared follow-up run that starts as soon as it finishes.
+ */
+export function syncPendingUploads(): Promise<SyncResult> {
+  if (!currentRun) {
+    currentRun = runSync().finally(() => {
+      currentRun = null;
+    });
+    return currentRun;
   }
-
-  const sourceFile = new File(localUri);
-  const destFile = new File(riffsDir, riff.filename);
-  sourceFile.copy(destFile);
-
-  const localPath = destFile.uri;
-
-  // Add to pending uploads
-  await addPendingUpload({ localUri: localPath, s3Key, riff });
-
-  // Update local metadata copy
-  let metadata = await getLocalMetadataCopy();
-  if (!metadata) {
-    try {
-      metadata = await fetchMetadata();
-    } catch {
-      metadata = { riffs: [], streaks: { currentStreak: 0, longestStreak: 0, lastRecordedDate: '' }, digests: [] };
-    }
+  if (!followUpRun) {
+    followUpRun = currentRun
+      .catch(() => undefined)
+      .then(() => {
+        followUpRun = null;
+        return syncPendingUploads();
+      });
   }
-  metadata = addRiffToMetadata(metadata, riff);
-  metadata.streaks = updateStreaks(metadata.streaks);
-  await saveLocalMetadataCopy(metadata);
-  setCachedMetadata(metadata);
+  return followUpRun;
 }

@@ -8,162 +8,177 @@ import {
   ScrollView,
   Alert,
   ActivityIndicator,
+  BackHandler,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { SafeAreaView } from 'react-native-safe-area-context';
-function generateId(): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
-  });
-}
-import { format } from 'date-fns';
-import { Audio } from 'expo-av';
+import {
+  useAudioRecorder,
+  useAudioRecorderState,
+  useAudioPlayer,
+  useAudioPlayerStatus,
+  requestRecordingPermissionsAsync,
+} from 'expo-audio';
 import { Colors, FontSize, Spacing, TAGS } from '../src/constants/theme';
 import {
   MAX_RECORDING_SECONDS,
   MIN_RECORDING_SECONDS,
   S3_RIFFS_PREFIX,
 } from '../src/constants/config';
-import {
-  requestPermissions,
-  startRecording,
-  stopRecording,
-  setMeteringCallback,
-} from '../src/services/audio';
-import {
-  fetchMetadata,
-  saveMetadata,
-  addRiffToMetadata,
-  Riff,
-} from '../src/services/metadata';
-import { uploadRiff } from '../src/services/api';
-import { updateStreaks, getTodayIST } from '../src/utils/streaks';
-import {
-  saveRiffLocally,
-  getLocalMetadataCopy,
-} from '../src/services/offlineQueue';
+import { RECORDING_OPTIONS, enterRecordingMode, enterPlaybackMode } from '../src/services/audio';
+import { Riff } from '../src/services/metadata';
+import { queueRiff, syncPendingUploads, getPendingUploads } from '../src/services/offlineQueue';
+import { getTodayIST } from '../src/utils/streaks';
+import { deleteFileQuietly } from '../src/utils/files';
+import ProgressRing from '../src/components/ProgressRing';
+
+function generateId(): string {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
 
 type Phase = 'ready' | 'recording' | 'review' | 'saving';
 
+const MAX_MS = MAX_RECORDING_SECONDS * 1000;
+const MIN_MS = MIN_RECORDING_SECONDS * 1000;
+const WAVE_BARS = 30;
+
 export default function RecordScreen() {
   const router = useRouter();
+  // The hook releases the native recorder on unmount, which also turns the mic off
+  // if the screen is closed mid-recording.
+  const recorder = useAudioRecorder(RECORDING_OPTIONS);
+  const recorderState = useAudioRecorderState(recorder, 100);
+
   const [phase, setPhase] = useState<Phase>('ready');
-  const [elapsed, setElapsed] = useState(0);
-  const [meteringLevels, setMeteringLevels] = useState<number[]>([]);
+  const [levels, setLevels] = useState<number[]>([]);
   const [recordedUri, setRecordedUri] = useState<string | null>(null);
   const [durationMs, setDurationMs] = useState(0);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [customTag, setCustomTag] = useState('');
   const [note, setNote] = useState('');
-  const [playbackSound, setPlaybackSound] = useState<Audio.Sound | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
 
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const startTimeRef = useRef<number>(0);
+  const player = useAudioPlayer(recordedUri ? { uri: recordedUri } : null);
+  const playerStatus = useAudioPlayerStatus(player);
 
-  // Setup metering callback
-  useEffect(() => {
-    setMeteringCallback((metering: number) => {
-      setMeteringLevels((prev) => {
-        const next = [...prev, metering];
-        if (next.length > 60) return next.slice(-60);
-        return next;
-      });
-    });
-    return () => setMeteringCallback(null);
-  }, []);
+  const busyRef = useRef(false); // a start or stop is in progress
+  const fileUriRef = useRef<string | null>(null); // temp file being recorded or reviewed
+  const lastDurationRef = useRef(0);
 
-  // Auto-stop at max duration
-  useEffect(() => {
-    if (phase === 'recording' && elapsed >= MAX_RECORDING_SECONDS) {
-      handleStop();
-    }
-  }, [elapsed, phase]);
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-      if (playbackSound) {
-        playbackSound.unloadAsync();
-      }
-    };
-  }, [playbackSound]);
+  // The temp recording is always removed on exit. Saved riffs were already copied into the upload queue.
+  useEffect(() => () => deleteFileQuietly(fileUriRef.current), []);
 
   const handleStart = async () => {
-    const granted = await requestPermissions();
-    if (!granted) {
-      Alert.alert('Permission needed', 'Microphone access is required to record riffs.');
-      return;
+    if (busyRef.current) return;
+    busyRef.current = true;
+    try {
+      const { granted } = await requestRecordingPermissionsAsync();
+      if (!granted) {
+        Alert.alert('Permission needed', 'Microphone access is required to record riffs.');
+        return;
+      }
+      await enterRecordingMode();
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      fileUriRef.current = recorder.uri || null;
+      lastDurationRef.current = 0;
+      setLevels([]);
+      setPhase('recording');
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    } catch (err) {
+      console.warn('[record] start failed', err);
+      Alert.alert('Could not start recording', 'The microphone is not available right now. Please try again.');
+    } finally {
+      busyRef.current = false;
     }
-
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    setMeteringLevels([]);
-    setElapsed(0);
-    startTimeRef.current = Date.now();
-
-    await startRecording();
-    setPhase('recording');
-
-    timerRef.current = setInterval(() => {
-      const secs = Math.floor((Date.now() - startTimeRef.current) / 1000);
-      setElapsed(secs);
-    }, 200);
   };
 
-  const handleStop = async () => {
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
+  const handleStop = useCallback(async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    // Read the duration first: the native recorder resets it to 0 when stopped.
+    const measured = Math.min(
+      Math.max(recorder.getStatus().durationMillis, lastDurationRef.current),
+      MAX_MS
+    );
+    const uri = fileUriRef.current;
+    try {
+      await recorder.stop();
+    } catch (err) {
+      // Android throws if stopped before any audio was captured.
+      console.warn('[record] stop failed', err);
     }
+    busyRef.current = false;
+    enterPlaybackMode().catch(() => undefined);
 
-    const result = await stopRecording();
-    if (!result) {
-      Alert.alert('Error', 'Recording failed. Please try again.');
+    if (!uri || measured < MIN_MS) {
+      deleteFileQuietly(uri);
+      fileUriRef.current = null;
       setPhase('ready');
-      return;
-    }
-
-    const durationSecs = result.durationMs / 1000;
-    if (durationSecs < MIN_RECORDING_SECONDS) {
       Alert.alert(
         'Too short',
-        `Recording must be at least ${MIN_RECORDING_SECONDS} seconds. You recorded ${Math.round(durationSecs)}s. Try again!`
+        `Recording must be at least ${MIN_RECORDING_SECONDS} seconds. You recorded ${Math.round(measured / 1000)}s. Try again!`
       );
-      setPhase('ready');
       return;
     }
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setRecordedUri(result.uri);
-    setDurationMs(result.durationMs);
+    setDurationMs(measured);
+    setRecordedUri(uri);
     setPhase('review');
-  };
+  }, [recorder]);
+
+  // Collect levels for the waveform while recording
+  useEffect(() => {
+    if (phase !== 'recording' || !recorderState.isRecording) return;
+    lastDurationRef.current = recorderState.durationMillis;
+    const level = recorderState.metering;
+    if (level !== undefined) {
+      setLevels((prev) => [...prev, level].slice(-WAVE_BARS));
+    }
+  }, [recorderState, phase]);
+
+  // Hard stop at 30 seconds
+  useEffect(() => {
+    if (phase === 'recording' && recorderState.durationMillis >= MAX_MS) {
+      handleStop();
+    }
+  }, [phase, recorderState.durationMillis, handleStop]);
+
+  const handleClose = useCallback(async () => {
+    if (phase === 'saving') return;
+    if (phase === 'recording') {
+      try {
+        await recorder.stop();
+      } catch {
+        // Nothing usable was recorded; the file is deleted on unmount anyway.
+      }
+    }
+    if (playerStatus.playing) player.pause();
+    router.back();
+  }, [phase, recorder, player, playerStatus.playing, router]);
+
+  // Android back button: stop cleanly, and never leave mid-save
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [handleClose]);
 
   const handlePlayback = async () => {
     if (!recordedUri) return;
-
-    if (isPlaying && playbackSound) {
-      await playbackSound.stopAsync();
-      await playbackSound.unloadAsync();
-      setPlaybackSound(null);
-      setIsPlaying(false);
+    if (playerStatus.playing) {
+      player.pause();
+      await player.seekTo(0);
       return;
     }
-
-    const { sound } = await Audio.Sound.createAsync({ uri: recordedUri });
-    sound.setOnPlaybackStatusUpdate((status) => {
-      if (status.isLoaded && status.didJustFinish) {
-        sound.unloadAsync();
-        setPlaybackSound(null);
-        setIsPlaying(false);
-      }
-    });
-    setPlaybackSound(sound);
-    setIsPlaying(true);
-    await sound.playAsync();
+    await player.seekTo(0);
+    player.play();
   };
 
   const toggleTag = (tag: string) => {
@@ -181,62 +196,66 @@ export default function RecordScreen() {
   };
 
   const handleSave = async () => {
-    if (!recordedUri) return;
+    if (!recordedUri || phase !== 'review') return;
+    if (playerStatus.playing) player.pause();
     setPhase('saving');
 
-    const now = new Date();
-    const today = getTodayIST();
-    const timestamp = Math.floor(now.getTime() / 1000);
-    const filename = `${today}_${timestamp}.m4a`;
-    const s3Key = `${S3_RIFFS_PREFIX}${filename}`;
+    // Include a custom tag that was typed but not yet submitted
+    const typed = customTag.trim().toLowerCase();
+    const tags = typed && !selectedTags.includes(typed) ? [...selectedTags, typed] : selectedTags;
 
+    const now = new Date();
+    const timestamp = Math.floor(now.getTime() / 1000);
+    const filename = `${getTodayIST()}_${timestamp}.m4a`;
     const riff: Riff = {
       id: generateId(),
       filename,
-      s3Key,
+      s3Key: `${S3_RIFFS_PREFIX}${filename}`,
       recordedAt: now.toISOString(),
       durationSeconds: Math.round(durationMs / 1000),
-      tags: selectedTags,
+      tags,
       note: note.trim(),
     };
 
+    // Keep a durable copy first, so the riff survives no matter what the network does.
     try {
-      // Upload through the API
-      console.log('[Save] Uploading riff:', filename);
-      await uploadRiff(recordedUri, filename);
-      console.log('[Save] Upload success, updating metadata');
-
-      // Update metadata
-      let metadata = await fetchMetadata();
-      metadata = addRiffToMetadata(metadata, riff);
-      metadata.streaks = updateStreaks(metadata.streaks);
-      await saveMetadata(metadata);
-      console.log('[Save] Metadata updated');
-    } catch (err: any) {
-      console.error('[Save] Upload failed, saving locally:', err.message);
-      // Offline — save locally for later sync
-      await saveRiffLocally(recordedUri, s3Key, riff);
+      await queueRiff(recordedUri, riff);
+    } catch (err) {
+      console.warn('[save] could not queue riff', err);
+      setPhase('review');
+      Alert.alert('Could not save', 'This riff could not be saved on your phone. Please try again.');
+      return;
     }
+
+    await syncPendingUploads().catch(() => undefined);
+    const stillQueued = (await getPendingUploads()).some((p) => p.riff.id === riff.id);
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    router.back();
-  };
-
-  const handleDiscard = () => {
-    if (playbackSound) {
-      playbackSound.unloadAsync();
+    if (stillQueued) {
+      Alert.alert(
+        'Saved on your phone',
+        "Couldn't upload right now. Your riff will upload automatically when you're back online.",
+        [{ text: 'OK', onPress: () => router.back() }],
+        { cancelable: false }
+      );
+    } else {
+      router.back();
     }
-    router.back();
   };
 
-  const remaining = MAX_RECORDING_SECONDS - elapsed;
-  const progress = elapsed / MAX_RECORDING_SECONDS;
+  const remainingSecs = Math.max(0, Math.ceil((MAX_MS - recorderState.durationMillis) / 1000));
+  const progress = phase === 'recording' ? recorderState.durationMillis / MAX_MS : 0;
+  const customSelected = selectedTags.filter((t) => !(TAGS as readonly string[]).includes(t));
 
   return (
     <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable onPress={handleDiscard} style={styles.closeButton}>
+        <Pressable
+          onPress={handleClose}
+          style={[styles.closeButton, phase === 'saving' && styles.hidden]}
+          disabled={phase === 'saving'}
+        >
           <Text style={styles.closeText}>✕</Text>
         </Pressable>
         <Text style={styles.headerTitle}>
@@ -254,47 +273,43 @@ export default function RecordScreen() {
       {/* Recording Phase */}
       {(phase === 'ready' || phase === 'recording') && (
         <View style={styles.recordingArea}>
-          {/* Timer Circle */}
+          {/* Countdown ring */}
           <View style={styles.timerContainer}>
-            <View
-              style={[
-                styles.timerCircle,
-                phase === 'recording' && styles.timerCircleActive,
-              ]}
+            <ProgressRing
+              size={190}
+              strokeWidth={8}
+              progress={progress}
+              color={Colors.recording}
+              trackColor={Colors.surfaceLight}
             >
               <Text style={styles.timerText}>
-                {phase === 'recording' ? remaining : MAX_RECORDING_SECONDS}
+                {phase === 'recording' ? remainingSecs : MAX_RECORDING_SECONDS}
               </Text>
               <Text style={styles.timerUnit}>sec</Text>
-            </View>
+            </ProgressRing>
           </View>
 
           {/* Waveform */}
-          {phase === 'recording' && (
-            <View style={styles.waveform}>
-              {meteringLevels.slice(-30).map((level, i) => {
-                const normalized = Math.max(0, (level + 60) / 60);
+          <View style={styles.waveform}>
+            {phase === 'recording' &&
+              levels.map((level, i) => {
+                // Metering is in dB: about -60 (quiet) to 0 (loudest)
+                const normalized = Math.min(1, Math.max(0, (level + 60) / 60));
                 const height = Math.max(4, normalized * 60);
                 return (
                   <View
                     key={i}
-                    style={[
-                      styles.waveBar,
-                      { height, backgroundColor: Colors.accent },
-                    ]}
+                    style={[styles.waveBar, { height, backgroundColor: Colors.accent }]}
                   />
                 );
               })}
-            </View>
-          )}
+          </View>
 
           {/* Record/Stop Button */}
           <Pressable
             style={({ pressed }) => [
               styles.actionButton,
-              phase === 'recording'
-                ? styles.stopButton
-                : styles.startButton,
+              phase === 'recording' ? styles.stopButton : styles.startButton,
               pressed && { opacity: 0.8, transform: [{ scale: 0.95 }] },
             ]}
             onPress={phase === 'recording' ? handleStop : handleStart}
@@ -317,7 +332,7 @@ export default function RecordScreen() {
           <View style={styles.playbackRow}>
             <Pressable style={styles.playButton} onPress={handlePlayback}>
               <Text style={styles.playButtonText}>
-                {isPlaying ? '⏹' : '▶️'} {Math.round(durationMs / 1000)}s
+                {playerStatus.playing ? '⏹' : '▶️'} {Math.round(durationMs / 1000)}s
               </Text>
             </Pressable>
           </View>
@@ -325,7 +340,7 @@ export default function RecordScreen() {
           {/* Tags */}
           <Text style={styles.sectionLabel}>Tags</Text>
           <View style={styles.tagGrid}>
-            {TAGS.map((tag) => (
+            {[...TAGS, ...customSelected].map((tag) => (
               <Pressable
                 key={tag}
                 style={[
@@ -356,6 +371,7 @@ export default function RecordScreen() {
               onChangeText={setCustomTag}
               onSubmitEditing={addCustomTag}
               returnKeyType="done"
+              maxLength={40}
             />
           </View>
 
@@ -380,7 +396,7 @@ export default function RecordScreen() {
             </Pressable>
             <Pressable
               style={[styles.reviewButton, styles.discardButton]}
-              onPress={handleDiscard}
+              onPress={handleClose}
             >
               <Text style={styles.discardButtonText}>Discard</Text>
             </Pressable>
@@ -419,6 +435,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  hidden: {
+    opacity: 0,
+  },
   closeText: {
     fontSize: FontSize.lg,
     color: Colors.text,
@@ -436,19 +455,6 @@ const styles = StyleSheet.create({
   },
   timerContainer: {
     marginBottom: Spacing.xl,
-  },
-  timerCircle: {
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    borderWidth: 4,
-    borderColor: Colors.surfaceLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  timerCircleActive: {
-    borderColor: Colors.recording,
-    borderWidth: 6,
   },
   timerText: {
     fontSize: FontSize.giant,

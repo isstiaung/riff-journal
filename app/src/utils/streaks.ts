@@ -1,50 +1,63 @@
-import { format, differenceInCalendarDays, parseISO } from 'date-fns';
-import { toZonedTime } from 'date-fns-tz';
+// Streak logic for the app. Keep in sync with web/functions/api/_streaks.ts.
+// A "day" runs midnight to midnight in IST (Asia/Kolkata).
+import { formatInTimeZone } from 'date-fns-tz';
 import { IST_TIMEZONE } from '../constants/config';
-import { Streaks } from '../services/metadata';
+import type { Streaks } from '../services/metadata';
 
-export function getTodayIST(): string {
-  const now = new Date();
-  const istNow = toZonedTime(now, IST_TIMEZONE);
-  return format(istNow, 'yyyy-MM-dd');
+export function toISTDay(date: Date): string {
+  return formatInTimeZone(date, IST_TIMEZONE, 'yyyy-MM-dd');
 }
 
-export function updateStreaks(streaks: Streaks): Streaks {
-  const today = getTodayIST();
+export function getTodayIST(): string {
+  return toISTDay(new Date());
+}
 
-  // Already recorded today
-  if (streaks.lastRecordedDate === today) {
-    return streaks;
+function dayNumber(day: string): number {
+  const [y, m, d] = day.split('-').map(Number);
+  return Math.round(Date.UTC(y, m - 1, d) / 86_400_000);
+}
+
+/**
+ * Derives streaks from the riffs themselves, so a missed day shows immediately
+ * and riffs still waiting to upload count too.
+ * The current streak stays alive through today if yesterday was active.
+ * storedLongest keeps the all-time best from ever going down.
+ */
+export function computeStreaks(
+  riffs: { recordedAt: string }[],
+  storedLongest = 0,
+  now: Date = new Date()
+): Streaks {
+  const days = [
+    ...new Set(
+      riffs
+        .map((r) => new Date(r.recordedAt))
+        .filter((d) => !Number.isNaN(d.getTime()))
+        .map(toISTDay)
+    ),
+  ].sort();
+
+  if (days.length === 0) {
+    return { currentStreak: 0, longestStreak: storedLongest || 0, lastRecordedDate: '' };
   }
 
-  let newCurrentStreak: number;
-
-  if (!streaks.lastRecordedDate) {
-    // First ever recording
-    newCurrentStreak = 1;
-  } else {
-    const lastDate = parseISO(streaks.lastRecordedDate);
-    const todayDate = parseISO(today);
-    const daysDiff = differenceInCalendarDays(todayDate, lastDate);
-
-    if (daysDiff === 1) {
-      // Consecutive day
-      newCurrentStreak = streaks.currentStreak + 1;
-    } else {
-      // Gap - reset streak
-      newCurrentStreak = 1;
-    }
+  let run = 1;
+  let longest = 1;
+  for (let i = 1; i < days.length; i++) {
+    run = dayNumber(days[i]) - dayNumber(days[i - 1]) === 1 ? run + 1 : 1;
+    longest = Math.max(longest, run);
   }
 
-  const newLongestStreak = Math.max(streaks.longestStreak, newCurrentStreak);
+  const lastRecordedDate = days[days.length - 1];
+  const daysSinceLast = dayNumber(toISTDay(now)) - dayNumber(lastRecordedDate);
 
   return {
-    currentStreak: newCurrentStreak,
-    longestStreak: newLongestStreak,
-    lastRecordedDate: today,
+    currentStreak: daysSinceLast <= 1 ? run : 0,
+    longestStreak: Math.max(longest, storedLongest || 0),
+    lastRecordedDate,
   };
 }
 
-export function hasRecordedToday(lastRecordedDate: string): boolean {
-  return lastRecordedDate === getTodayIST();
+export function hasRecordedToday(streaks: Streaks): boolean {
+  return streaks.lastRecordedDate === getTodayIST();
 }

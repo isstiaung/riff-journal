@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -6,15 +6,18 @@ import {
   FlatList,
   Pressable,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { Audio } from 'expo-av';
-import { format, parseISO, startOfWeek, isSameWeek } from 'date-fns';
+import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
+import { format, parseISO, startOfWeek } from 'date-fns';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, FontSize, Spacing, TAGS } from '../../src/constants/theme';
-import { fetchMetadata, Riff, Metadata } from '../../src/services/metadata';
-import { getLocalMetadataCopy } from '../../src/services/offlineQueue';
+import { Riff } from '../../src/services/metadata';
+import { loadJournal, Journal } from '../../src/services/journal';
 import { getRiffUrl } from '../../src/services/api';
+import { enterPlaybackMode } from '../../src/services/audio';
+import { fileExists } from '../../src/utils/files';
 
 interface WeekGroup {
   weekLabel: string;
@@ -23,85 +26,102 @@ interface WeekGroup {
 }
 
 export default function TimelineScreen() {
-  const [metadata, setMetadata] = useState<Metadata | null>(null);
+  const [journal, setJournal] = useState<Journal | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
-  const soundRef = useRef<Audio.Sound | null>(null);
+  const playerRef = useRef<AudioPlayer | null>(null);
+  // Bumped on every play/stop so a slow URL fetch can't start audio after the user moved on.
+  const playTokenRef = useRef(0);
+
+  const stopPlayback = useCallback(() => {
+    playTokenRef.current++;
+    const player = playerRef.current;
+    playerRef.current = null;
+    if (player) {
+      try {
+        player.remove();
+      } catch {
+        // already released
+      }
+    }
+    setPlayingId(null);
+  }, []);
+
+  const loadData = useCallback(async () => {
+    try {
+      setJournal(await loadJournal());
+    } catch {
+      // Keep whatever was shown before
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
       loadData();
-      return () => {
-        // Stop any playing audio when leaving screen
-        if (soundRef.current) {
-          soundRef.current.unloadAsync();
-          soundRef.current = null;
-          setPlayingId(null);
-        }
-      };
-    }, [])
+      // Stop any playing audio when leaving screen
+      return stopPlayback;
+    }, [loadData, stopPlayback])
   );
 
-  const loadData = async () => {
-    try {
-      let data: Metadata | null = null;
-      try {
-        data = await fetchMetadata();
-      } catch {
-        data = await getLocalMetadataCopy();
-      }
-      setMetadata(data);
-    } catch {
-      // Leave metadata null
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handlePlay = async (riff: Riff) => {
-    // Stop current playback
-    if (soundRef.current) {
-      await soundRef.current.unloadAsync();
-      soundRef.current = null;
-    }
+    const wasPlaying = playingId === riff.id;
+    stopPlayback();
+    if (wasPlaying) return;
 
-    if (playingId === riff.id) {
-      setPlayingId(null);
-      return;
-    }
-
+    const token = playTokenRef.current;
+    setPlayingId(riff.id);
     try {
-      const url = await getRiffUrl(riff.filename);
-      if (!url) return;
-      const { sound } = await Audio.Sound.createAsync({ uri: url });
-      sound.setOnPlaybackStatusUpdate((status) => {
-        if (status.isLoaded && status.didJustFinish) {
-          sound.unloadAsync();
-          soundRef.current = null;
-          setPlayingId(null);
+      // Riffs that haven't uploaded yet play from the copy on this phone.
+      const localUri = journal?.pendingLocalUris[riff.id];
+      const uri = localUri && fileExists(localUri) ? localUri : await getRiffUrl(riff.filename);
+      if (token !== playTokenRef.current) return;
+      if (!uri) {
+        setPlayingId(null);
+        Alert.alert('Can\'t play this riff', 'Check your connection and try again.');
+        return;
+      }
+
+      await enterPlaybackMode();
+      if (token !== playTokenRef.current) return;
+
+      const player = createAudioPlayer({ uri });
+      playerRef.current = player;
+      player.addListener('playbackStatusUpdate', (status) => {
+        if (status.didJustFinish && playerRef.current === player) {
+          setTimeout(stopPlayback, 0);
         }
       });
-      soundRef.current = sound;
-      setPlayingId(riff.id);
-      await sound.playAsync();
+      player.play();
     } catch {
-      setPlayingId(null);
+      if (token === playTokenRef.current) setPlayingId(null);
     }
   };
 
-  const filteredRiffs = metadata?.riffs.filter((riff) =>
+  const riffs = journal?.riffs ?? [];
+
+  // Built-in tags first, then any custom tags used on riffs.
+  const filterTags = useMemo(() => {
+    const custom = new Set<string>();
+    for (const riff of riffs) {
+      for (const tag of riff.tags) {
+        if (!(TAGS as readonly string[]).includes(tag)) custom.add(tag);
+      }
+    }
+    return ['all', ...TAGS, ...[...custom].sort()];
+  }, [riffs]);
+
+  const filteredRiffs = riffs.filter((riff) =>
     selectedTag ? riff.tags.includes(selectedTag) : true
-  ) ?? [];
+  );
 
   // Group by week
   const weekGroups: WeekGroup[] = [];
   for (const riff of filteredRiffs) {
-    const riffDate = parseISO(riff.recordedAt);
-    const weekStart = startOfWeek(riffDate, { weekStartsOn: 1 });
-    const existing = weekGroups.find((g) =>
-      isSameWeek(g.weekStart, weekStart, { weekStartsOn: 1 })
-    );
+    const weekStart = startOfWeek(parseISO(riff.recordedAt), { weekStartsOn: 1 });
+    const existing = weekGroups.find((g) => g.weekStart.getTime() === weekStart.getTime());
     if (existing) {
       existing.riffs.push(riff);
     } else {
@@ -124,11 +144,14 @@ export default function TimelineScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <Text style={styles.title}>Timeline</Text>
+      {journal?.offline && (
+        <Text style={styles.offlineText}>Offline · showing your last synced data</Text>
+      )}
 
       {/* Tag Filter */}
       <FlatList
         horizontal
-        data={['all', ...TAGS]}
+        data={filterTags}
         keyExtractor={(item) => item}
         showsHorizontalScrollIndicator={false}
         style={styles.filterList}
@@ -158,7 +181,9 @@ export default function TimelineScreen() {
       {/* Riff List */}
       {filteredRiffs.length === 0 ? (
         <View style={styles.emptyState}>
-          <Text style={styles.emptyText}>No riffs yet. Go record one!</Text>
+          <Text style={styles.emptyText}>
+            {selectedTag ? `No riffs tagged "${selectedTag}" yet.` : 'No riffs yet. Go record one!'}
+          </Text>
         </View>
       ) : (
         <FlatList
@@ -182,6 +207,9 @@ export default function TimelineScreen() {
                       {playingId === riff.id ? '⏹' : '▶️'} {riff.durationSeconds}s
                     </Text>
                   </View>
+                  {journal?.pendingLocalUris[riff.id] && (
+                    <Text style={styles.pendingLabel}>⏳ Waiting to upload</Text>
+                  )}
                   {riff.tags.length > 0 && (
                     <View style={styles.riffTags}>
                       {riff.tags.map((tag) => (
@@ -216,6 +244,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.lg,
     paddingBottom: Spacing.sm,
+  },
+  offlineText: {
+    fontSize: FontSize.xs,
+    color: Colors.textMuted,
+    paddingHorizontal: Spacing.lg,
+    paddingBottom: Spacing.sm,
+  },
+  pendingLabel: {
+    fontSize: FontSize.xs,
+    color: Colors.accent,
+    marginTop: Spacing.xs,
   },
   filterList: {
     maxHeight: 50,
