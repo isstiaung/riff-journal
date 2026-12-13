@@ -4,6 +4,8 @@
 //
 // - Nothing is scheduled for today once you've recorded today.
 // - The next reminder says exactly what's at stake ("Your 6-day streak ends at midnight").
+// - The next reminder also names the practice-plan exercise waiting for you, so the question
+//   "what do I play?" is answered before you pick up the guitar.
 // - Reminders further out are generic, because the plan is rebuilt before they matter.
 // - The plan covers REMINDER_DAYS days (two months), so reminders keep coming for a long while even
 //   if you stop opening the app, which is exactly when they matter. The last one says they pause.
@@ -27,6 +29,8 @@ export interface ReminderPlanInput {
   longestStreak: number;
   /** IST day of the latest riff, '' if none */
   lastRecordedDate: string;
+  /** Title of the next practice-plan exercise, named in the next reminder */
+  exercise?: string;
   now?: Date;
   days?: number;
 }
@@ -77,6 +81,7 @@ export function planReminders(input: ReminderPlanInput): PlannedReminder[] {
     } else {
       text = { title: '🎸 Time to riff', body: GENERIC_BODIES[k % GENERIC_BODIES.length] };
     }
+    if (plan.length === 0 && input.exercise) text = { ...text, body: `Today: ${input.exercise}. ${text.body}` };
     plan.push({ at, ...text });
   }
 

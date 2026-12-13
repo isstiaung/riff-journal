@@ -12,7 +12,7 @@ import {
   Linking,
   Platform,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -28,6 +28,12 @@ import { MAX_RECORDING_SECONDS, MIN_RECORDING_SECONDS, S3_RIFFS_PREFIX } from '.
 import { RECORDING_OPTIONS, enterRecordingMode, enterPlaybackMode } from '../src/services/audio';
 import { Riff } from '../src/services/metadata';
 import { queueRiff, syncPendingUploads } from '../src/services/offlineQueue';
+import { loadJournal } from '../src/services/journal';
+import { getPracticeSettings } from '../src/services/practiceSettings';
+import { announce } from '../src/services/celebrationStore';
+import { celebrationFor } from '../src/utils/celebration';
+import { findPrompt, suggestTempo } from '../../shared/practicePlan';
+import { useMetronome, BEATS_PER_BAR } from '../src/hooks/useMetronome';
 import { refreshReminders } from '../src/services/notifications';
 import { getTodayIST } from '../src/utils/streaks';
 import { deleteFileQuietly } from '../src/utils/files';
@@ -36,6 +42,7 @@ import { useMachine } from '../src/state/useMachine';
 import {
   MAX_RECORDING_MS,
   initialRecordState,
+  readyRecordState,
   isCapturing,
   recordReducer,
   type RecordNotice,
@@ -52,8 +59,13 @@ function generateId(): string {
 
 const WAVE_BARS = 30;
 
+const MIN_BPM = 40;
+const MAX_BPM = 200;
+const BPM_STEP = 2;
+
 const TITLES = {
   starting: 'Getting ready…',
+  countIn: 'Count-in',
   recording: 'Recording',
   stopping: 'Recording',
   idle: 'Record a riff',
@@ -61,8 +73,12 @@ const TITLES = {
   saving: 'Saving…',
 } as const;
 
-function noticeText(notice: RecordNotice | null): string {
-  if (!notice) return `Up to ${MAX_RECORDING_SECONDS} seconds. Recording starts as soon as you tap.`;
+function noticeText(notice: RecordNotice | null, countIn: boolean): string {
+  if (!notice) {
+    return countIn
+      ? `${BEATS_PER_BAR} clicks count you in, then up to ${MAX_RECORDING_SECONDS} seconds of recording.`
+      : `Up to ${MAX_RECORDING_SECONDS} seconds. Recording starts as soon as you tap.`;
+  }
   switch (notice.kind) {
     case 'tooShort':
       return `That was ${notice.seconds}s. Riffs need at least ${MIN_RECORDING_SECONDS} seconds.`;
@@ -79,10 +95,23 @@ export default function RecordScreen() {
   // if the screen is closed mid-recording.
   const recorder = useAudioRecorder(RECORDING_OPTIONS);
   const recorderState = useAudioRecorderState(recorder, 100);
-  const [state, send, stateRef] = useMachine(recordReducer, initialRecordState);
+  // Opened from Today's practice: show the exercise and its tempo first, start on tap.
+  const params = useLocalSearchParams<{ promptId?: string; bpm?: string }>();
+  const prompt = findPrompt(params.promptId);
+  const [state, send, stateRef] = useMachine(recordReducer, prompt ? readyRecordState : initialRecordState);
+  const [bpm, setBpm] = useState<number | null>(() => {
+    if (!prompt || prompt.bpm === null) return null;
+    const asked = Number(params.bpm);
+    return Number.isInteger(asked) && asked >= MIN_BPM && asked <= MAX_BPM ? asked : prompt.bpm;
+  });
+  const [lastTempo, setLastTempo] = useState<string | null>(null);
+  const [pulse, setPulse] = useState(-1); // beat within the bar, for the visual metronome
+  const metronome = useMetronome();
+  const bpmRef = useRef(bpm);
+  bpmRef.current = bpm;
 
   const [levels, setLevels] = useState<number[]>([]);
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [selectedTags, setSelectedTags] = useState<string[]>(prompt ? [prompt.tag] : []);
   const [customTag, setCustomTag] = useState('');
   const [note, setNote] = useState('');
 
@@ -103,7 +132,30 @@ export default function RecordScreen() {
     []
   );
 
-  /** Runs while the machine is in `starting`: mic permission, then record. */
+  // "Last time 64 bpm · 3 days ago", from the cached journal
+  useEffect(() => {
+    if (!prompt || prompt.bpm === null) return;
+    loadJournal({ network: false })
+      .then((j) => {
+        const last = suggestTempo(prompt, j.riffs).last;
+        if (!aliveRef.current || !last) return;
+        const when = last.daysAgo <= 0 ? 'today' : last.daysAgo === 1 ? 'yesterday' : `${last.daysAgo} days ago`;
+        setLastTempo(`Last time ${last.bpm} bpm · ${when}`);
+      })
+      .catch(() => undefined);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const startCapture = useCallback(() => {
+    recorder.record();
+    deleteFileQuietly(fileUriRef.current);
+    fileUriRef.current = recorder.uri || null;
+    lastDurationRef.current = 0;
+    setLevels([]);
+    send({ type: 'STARTED' });
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+  }, [recorder, send]);
+
+  /** Runs while the machine is in `starting`: mic permission, then (count-in and) record. */
   const beginRecording = useCallback(async () => {
     // Only from `starting`: a re-run effect (e.g. Fast Refresh during review) must not start the mic again.
     if (stateRef.current.kind !== 'starting') return;
@@ -118,20 +170,45 @@ export default function RecordScreen() {
       await enterRecordingMode();
       await recorder.prepareToRecordAsync();
       if (!aliveRef.current) return;
-      recorder.record();
-      deleteFileQuietly(fileUriRef.current);
-      fileUriRef.current = recorder.uri || null;
-      lastDurationRef.current = 0;
-      setLevels([]);
-      send({ type: 'STARTED' });
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+      const tempo = bpmRef.current;
+      if (!tempo) {
+        startCapture();
+        return;
+      }
+      // Count-in: one bar of clicks, and recording starts on the next beat 1.
+      const { clickWhileRecording } = await getPracticeSettings();
+      if (!aliveRef.current || !send({ type: 'COUNT_IN' })) return;
+      metronome.start({
+        bpm: tempo,
+        onBeat: (beat) => {
+          const kind = stateRef.current.kind;
+          if (kind !== 'countIn' && kind !== 'recording') {
+            metronome.stop();
+            setPulse(-1);
+            return;
+          }
+          setPulse(beat % BEATS_PER_BAR);
+          if (beat > 0 && beat < BEATS_PER_BAR) send({ type: 'BEAT' });
+          if (beat === BEATS_PER_BAR) {
+            if (!clickWhileRecording) metronome.setAudible(false);
+            try {
+              startCapture();
+            } catch (err) {
+              console.warn('[record] start after count-in failed', err);
+              metronome.stop();
+              send({ type: 'START_FAILED', reason: 'micUnavailable' });
+            }
+          }
+        },
+      });
     } catch (err) {
       console.warn('[record] start failed', err);
       if (aliveRef.current) send({ type: 'START_FAILED', reason: 'micUnavailable' });
     }
-  }, [recorder, send, stateRef]);
+  }, [recorder, send, stateRef, startCapture, metronome]);
 
   // One tap from Home: the screen opens in `starting` and goes straight to recording.
+  // (From Today's practice it opens in `idle`, so this does nothing until Start.)
   useEffect(() => {
     beginRecording();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -142,6 +219,8 @@ export default function RecordScreen() {
 
   const stopRecording = useCallback(async () => {
     if (!send({ type: 'STOP' })) return;
+    metronome.stop();
+    setPulse(-1);
     // Read the duration first: the native recorder resets it to 0 when stopped.
     const durationMs = Math.max(recorder.getStatus().durationMillis, lastDurationRef.current);
     const uri = fileUriRef.current;
@@ -162,7 +241,7 @@ export default function RecordScreen() {
       fileUriRef.current = null;
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     }
-  }, [recorder, send, stateRef]);
+  }, [recorder, send, stateRef, metronome]);
 
   // Collect levels for the waveform while recording
   useEffect(() => {
@@ -178,6 +257,7 @@ export default function RecordScreen() {
   }, [state.kind, recorderState.durationMillis, stopRecording]);
 
   const leave = useCallback(async () => {
+    metronome.stop();
     if (isCapturing(stateRef.current)) {
       try {
         await recorder.stop();
@@ -187,7 +267,7 @@ export default function RecordScreen() {
     }
     if (player.playing) player.pause();
     router.back();
-  }, [recorder, player, router, stateRef]);
+  }, [recorder, player, router, stateRef, metronome]);
 
   /** ✕, Discard and the Android back button. A finished take is only thrown away after a confirm. */
   const handleClose = useCallback(() => {
@@ -251,7 +331,16 @@ export default function RecordScreen() {
       durationSeconds: Math.round(current.durationMs / 1000),
       tags,
       note: note.trim(),
+      ...(prompt ? { promptId: prompt.id } : {}),
+      ...(bpm ? { bpm } : {}),
     };
+
+    // What to say on Home afterwards, from the journal as it was before this riff
+    const celebration = await Promise.all([loadJournal({ network: false }), getPracticeSettings()])
+      .then(([journal, settings]) =>
+        celebrationFor({ before: journal.riffs, riff, storedLongest: journal.streaks.longestStreak, weeklyGoal: settings.weeklyGoal })
+      )
+      .catch(() => null);
 
     // Keep a durable copy first, so the riff survives no matter what the network does.
     try {
@@ -267,11 +356,19 @@ export default function RecordScreen() {
     // retrying) and drop today's reminder, since today is done.
     syncPendingUploads().catch(() => undefined);
     refreshReminders();
+    if (celebration) announce(celebration);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     router.back();
   };
 
+  const changeBpm = (delta: number) => {
+    if (bpm === null) return;
+    Haptics.selectionAsync();
+    setBpm(Math.min(MAX_BPM, Math.max(MIN_BPM, bpm + delta)));
+  };
+
   const capturing = isCapturing(state);
+  const ready = state.kind === 'idle' && !state.notice;
   const elapsed = state.kind === 'recording' ? recorderState.durationMillis : 0;
   const remainingSecs = Math.max(0, Math.ceil((MAX_RECORDING_MS - elapsed) / 1000));
   const customSelected = selectedTags.filter((t) => !(TAGS as readonly string[]).includes(t));
@@ -290,13 +387,19 @@ export default function RecordScreen() {
           <Text style={styles.closeText}>✕</Text>
         </Pressable>
         <Text style={styles.headerTitle} numberOfLines={1}>
-          {TITLES[state.kind]}
+          {prompt && state.kind === 'idle' && !state.notice ? "Today's practice" : TITLES[state.kind]}
         </Text>
         <View style={styles.headerSpacer} />
       </View>
 
       {(capturing || state.kind === 'idle') && (
-        <View style={styles.recordingArea}>
+        <ScrollView style={styles.flex} contentContainerStyle={styles.recordingArea} bounces={false}>
+          {prompt && (
+            <View style={styles.exercise}>
+              <Text style={styles.exerciseTitle}>{prompt.title}</Text>
+              <Text style={styles.exerciseHow}>{prompt.how}</Text>
+            </View>
+          )}
           <ProgressRing
             size={200}
             strokeWidth={8}
@@ -304,14 +407,61 @@ export default function RecordScreen() {
             color={Colors.recording}
             trackColor={Colors.surfaceLight}
           >
-            <Text style={styles.timerText}>{state.kind === 'recording' ? remainingSecs : MAX_RECORDING_SECONDS}</Text>
-            <Text style={styles.timerUnit}>sec left</Text>
+            {state.kind === 'countIn' ? (
+              <>
+                <Text style={[styles.timerText, styles.countText]}>{state.beat}</Text>
+                <Text style={styles.timerUnit}>get ready</Text>
+              </>
+            ) : (
+              <>
+                <Text style={styles.timerText}>{state.kind === 'recording' ? remainingSecs : MAX_RECORDING_SECONDS}</Text>
+                <Text style={styles.timerUnit}>sec left</Text>
+              </>
+            )}
           </ProgressRing>
+
+          {bpm !== null && !ready && (
+            <View style={styles.beatRow} accessible accessibilityLabel={`${bpm} beats per minute`}>
+              {Array.from({ length: BEATS_PER_BAR }, (_, i) => (
+                <View key={i} style={[styles.beatDot, i === 0 && styles.beatDotAccent, pulse === i && styles.beatDotOn]} />
+              ))}
+              <Text style={styles.beatLabel}>{bpm} bpm</Text>
+            </View>
+          )}
 
           {/* Fixed-height slot: bars while recording, a hint or problem otherwise */}
           <View style={styles.middleSlot}>
-            {state.kind === 'idle' ? (
-              <Text style={[styles.notice, state.notice && styles.noticeProblem]}>{noticeText(state.notice)}</Text>
+            {ready && bpm !== null ? (
+              <View style={styles.tempo}>
+                <View style={styles.stepper}>
+                  <Pressable
+                    style={styles.stepButton}
+                    onPress={() => changeBpm(-BPM_STEP)}
+                    android_ripple={{ color: Colors.ripple, borderless: true }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Slower"
+                    hitSlop={6}
+                  >
+                    <Text style={styles.stepText}>−</Text>
+                  </Pressable>
+                  <Text style={styles.tempoValue}>{bpm}</Text>
+                  <Pressable
+                    style={styles.stepButton}
+                    onPress={() => changeBpm(BPM_STEP)}
+                    android_ripple={{ color: Colors.ripple, borderless: true }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Faster"
+                    hitSlop={6}
+                  >
+                    <Text style={styles.stepText}>+</Text>
+                  </Pressable>
+                </View>
+                <Text style={styles.tempoHint} numberOfLines={1}>
+                  {lastTempo ?? 'Slow and clean beats fast and messy'}
+                </Text>
+              </View>
+            ) : state.kind === 'idle' ? (
+              <Text style={[styles.notice, state.notice && styles.noticeProblem]}>{noticeText(state.notice, bpm !== null)}</Text>
             ) : (
               <View style={styles.waveform}>
                 {Array.from({ length: WAVE_BARS }, (_, i) => {
@@ -327,7 +477,7 @@ export default function RecordScreen() {
           {state.kind === 'idle' ? (
             <View style={styles.idleActions}>
               <Button
-                label={state.notice ? 'Try again' : 'Record'}
+                label={state.notice ? 'Try again' : bpm !== null ? 'Start · count-in' : prompt ? 'Start recording' : 'Record'}
                 onPress={retry}
                 variant="primary"
                 size="large"
@@ -348,7 +498,7 @@ export default function RecordScreen() {
               accessibilityHint="Stops recording and lets you review the take"
             />
           )}
-        </View>
+        </ScrollView>
       )}
 
       {reviewUri && (
@@ -465,10 +615,95 @@ const styles = StyleSheet.create({
     color: Colors.text,
   },
   recordingArea: {
-    flex: 1,
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+  },
+  exercise: {
+    alignSelf: 'stretch',
+    marginBottom: Spacing.lg,
+    gap: Spacing.xs,
+  },
+  exerciseTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: '700',
+    color: Colors.accent,
+    textAlign: 'center',
+  },
+  exerciseHow: {
+    fontSize: FontSize.md,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 22,
+  },
+  countText: {
+    color: Colors.accent,
+  },
+  beatRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    height: 28,
+    marginTop: Spacing.md,
+  },
+  beatDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: Colors.surfaceLight,
+  },
+  beatDotAccent: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+  },
+  beatDotOn: {
+    backgroundColor: Colors.accent,
+  },
+  beatLabel: {
+    marginLeft: Spacing.xs,
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    fontVariant: ['tabular-nums'],
+    minWidth: 64,
+  },
+  tempo: {
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  stepButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  stepText: {
+    fontSize: FontSize.xl,
+    color: Colors.text,
+    lineHeight: FontSize.xl + 4,
+  },
+  tempoValue: {
+    fontSize: FontSize.xxl,
+    fontWeight: '800',
+    color: Colors.text,
+    fontVariant: ['tabular-nums'],
+    minWidth: 72,
+    textAlign: 'center',
+  },
+  tempoHint: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
   },
   timerText: {
     fontSize: FontSize.giant,

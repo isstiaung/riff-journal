@@ -20,6 +20,10 @@ export interface Riff {
   durationSeconds: number;
   tags: string[];
   note: string;
+  /** Tempo of the count-in / visual metronome, when the riff was recorded with one */
+  bpm?: number;
+  /** Practice-plan exercise this riff was recorded for (shared/practicePlan.ts) */
+  promptId?: string;
 }
 
 export interface Metadata {

@@ -1,3 +1,5 @@
+import { findPrompt } from './shared.js';
+
 // Small helpers shared by the web pages.
 
 export const DEFAULT_TAGS = ['chords', 'scales', 'song', 'fingerpicking', 'strumming', 'noodling', 'riff', 'exercise'];
@@ -80,12 +82,15 @@ export function riffCardHtml(riff) {
   const note = String(riff.note ?? '').trim();
   const date = formatDate(riff.recordedAt);
   const duration = formatDuration(riff.durationSeconds);
+  const exercise = findPrompt(riff.promptId)?.title;
+  const practice = [exercise, Number.isInteger(riff.bpm) ? `${riff.bpm} bpm` : null].filter(Boolean).join(' · ');
   return `
     <article class="riff-card">
       <div class="riff-header">
         <span class="riff-date">${escapeHtml(date)}</span>
         ${playButtonHtml({ label: duration, accessibleName: `Play riff from ${date}, ${duration}`, attrs: `data-filename="${escapeHtml(riff.filename)}"` })}
       </div>
+      ${practice ? `<p class="riff-practice">♪ ${escapeHtml(practice)}</p>` : ''}
       ${tags.length ? `<div class="riff-tags">${tags.slice(0, MAX_VISIBLE_TAGS).map((t) => `<span class="tag" title="${escapeHtml(t)}">${escapeHtml(t)}</span>`).join('')}${extra > 0 ? `<span class="tag tag-more" title="${escapeHtml(tags.slice(MAX_VISIBLE_TAGS).join(', '))}">+${extra}</span>` : ''}</div>` : ''}
       ${note ? `<p class="riff-note">${escapeHtml(note)}</p>` : ''}
     </article>

@@ -17,7 +17,7 @@ const ISO_DATE_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|
 
 function parseRiff(body: any): Riff | string {
   if (!body || typeof body !== 'object') return 'Body must be a riff object';
-  const { id, filename, s3Key, recordedAt, durationSeconds, tags, note } = body;
+  const { id, filename, s3Key, recordedAt, durationSeconds, tags, note, bpm, promptId } = body;
 
   if (typeof id !== 'string' || id.length === 0 || id.length > 64) return 'Invalid id';
   if (typeof filename !== 'string' || !RIFF_FILENAME_RE.test(filename)) return 'Invalid filename';
@@ -32,8 +32,14 @@ function parseRiff(body: any): Riff | string {
     return 'Invalid tags';
   }
   if (note !== undefined && (typeof note !== 'string' || note.length > 500)) return 'Invalid note';
+  // Optional, added for the practice plan. Older app builds simply don't send them.
+  if (bpm !== undefined && (typeof bpm !== 'number' || !Number.isInteger(bpm) || bpm < 20 || bpm > 300)) return 'Invalid bpm';
+  if (promptId !== undefined && (typeof promptId !== 'string' || !/^[a-z0-9-]{1,40}$/.test(promptId))) return 'Invalid promptId';
 
-  return { id, filename, s3Key, recordedAt, durationSeconds, tags, note: note ?? '' };
+  const riff: Riff = { id, filename, s3Key, recordedAt, durationSeconds, tags, note: note ?? '' };
+  if (bpm !== undefined) riff.bpm = bpm;
+  if (promptId !== undefined) riff.promptId = promptId;
+  return riff;
 }
 
 /**

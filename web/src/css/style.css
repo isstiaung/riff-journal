@@ -626,6 +626,17 @@ nav a .nav-icon {
   white-space: nowrap;
 }
 
+.riff-practice {
+  margin: 6px 0 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .riff-note {
   font-size: 13px;
   color: var(--text-secondary);

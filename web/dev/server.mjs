@@ -133,7 +133,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/api/riffs' && req.method === 'POST') {
     const riff = JSON.parse((await readBody(req)).toString() || '{}');
     if (!live.riffs.some((r) => r.id === riff.id)) live.riffs.unshift(riff);
-    console.log(`riff ${riff.id} ${riff.durationSeconds}s tags=${(riff.tags || []).join(',')}`);
+    console.log(`riff ${riff.id} ${riff.durationSeconds}s tags=${(riff.tags || []).join(',')} prompt=${riff.promptId ?? '-'} bpm=${riff.bpm ?? '-'}`);
     return send(200, JSON.stringify(live));
   }
   const riffMatch = /^\/api\/riff\/(.+)$/.exec(url.pathname);

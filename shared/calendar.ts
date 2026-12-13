@@ -65,3 +65,16 @@ export function buildCalendar(
   }
   return { weeks: columns, activeDays, elapsedDays };
 }
+
+export interface WeekProgress {
+  /** Monday to Sunday of this IST week */
+  days: { day: string; active: boolean; isToday: boolean; isFuture: boolean }[];
+  activeDays: number;
+}
+
+/** This week (Monday start, IST) at a glance, for the weekly goal. */
+export function weekProgress(riffs: { recordedAt: string }[], now = new Date()): WeekProgress {
+  const week = buildCalendar(riffs, { weeks: 1, now }).weeks[0];
+  const days = week.map((d) => ({ day: d.day, active: d.riffCount > 0, isToday: d.isToday, isFuture: d.isFuture }));
+  return { days, activeDays: days.filter((d) => d.active).length };
+}

@@ -34,6 +34,7 @@ import {
   type ConnectionStatus,
 } from '../../src/state/reminderStatus';
 import { DEFAULT_REMINDER } from '../../src/constants/config';
+import { updatePracticeSettings, usePracticeSettings } from '../../src/services/practiceSettings';
 
 const CONNECTION_COLORS: Record<ConnectionStatus, string> = {
   checking: Colors.textMuted,
@@ -148,6 +149,8 @@ export default function SettingsScreen() {
 
   const timeLabel = `${formatReminderTime(saved.hour, saved.minute)} IST`;
   const reminder = deriveReminderStatus(saved.enabled, permission, timeLabel);
+  const practice = usePracticeSettings();
+  const setGoal = (goal: number) => updatePracticeSettings({ weeklyGoal: Math.min(7, Math.max(1, goal)) });
 
   return (
     <SafeAreaView style={styles.container}>
@@ -186,6 +189,57 @@ export default function SettingsScreen() {
               <Text style={styles.retryText}>Open Android settings</Text>
             </Pressable>
           )}
+        </View>
+
+        {/* Practice */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Practice</Text>
+          <View style={styles.settingRow}>
+            <View style={styles.settingText}>
+              <Text style={styles.settingLabel}>Weekly goal</Text>
+              <Text style={styles.settingHint}>Days a week. Missing a day breaks a streak, not the weekly goal.</Text>
+            </View>
+            <View style={styles.stepper}>
+              <Pressable
+                style={styles.stepButton}
+                onPress={() => setGoal(practice.weeklyGoal - 1)}
+                disabled={practice.weeklyGoal <= 1}
+                android_ripple={{ color: Colors.ripple, borderless: true }}
+                accessibilityRole="button"
+                accessibilityLabel="Fewer days"
+              >
+                <Text style={[styles.stepText, practice.weeklyGoal <= 1 && styles.stepTextDisabled]}>−</Text>
+              </Pressable>
+              <Text style={styles.stepValue} accessibilityLabel={`${practice.weeklyGoal} days a week`}>
+                {practice.weeklyGoal}
+              </Text>
+              <Pressable
+                style={styles.stepButton}
+                onPress={() => setGoal(practice.weeklyGoal + 1)}
+                disabled={practice.weeklyGoal >= 7}
+                android_ripple={{ color: Colors.ripple, borderless: true }}
+                accessibilityRole="button"
+                accessibilityLabel="More days"
+              >
+                <Text style={[styles.stepText, practice.weeklyGoal >= 7 && styles.stepTextDisabled]}>+</Text>
+              </Pressable>
+            </View>
+          </View>
+          <View style={[styles.settingRow, styles.settingRowLast]}>
+            <View style={styles.settingText}>
+              <Text style={styles.settingLabel}>Click while recording</Text>
+              <Text style={styles.settingHint}>
+                The metronome keeps going after the count-in. It's in the recording, so you can hear your timing.
+              </Text>
+            </View>
+            <Switch
+              accessibilityLabel="Click while recording"
+              value={practice.clickWhileRecording}
+              onValueChange={(v) => updatePracticeSettings({ clickWhileRecording: v })}
+              trackColor={{ false: Colors.surfaceLight, true: Colors.accentDim }}
+              thumbColor={practice.clickWhileRecording ? Colors.accent : Colors.textMuted}
+            />
+          </View>
         </View>
 
         {/* Export */}
@@ -248,6 +302,55 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
+  },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.cardBorder,
+  },
+  settingRowLast: {
+    borderBottomWidth: 0,
+  },
+  settingText: {
+    flex: 1,
+    gap: 2,
+  },
+  settingLabel: {
+    fontSize: FontSize.md,
+    color: Colors.text,
+  },
+  settingHint: {
+    fontSize: FontSize.xs,
+    color: Colors.textMuted,
+    lineHeight: 16,
+  },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  stepButton: {
+    width: 44,
+    height: 48,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  stepText: {
+    fontSize: FontSize.xl,
+    color: Colors.accent,
+  },
+  stepTextDisabled: {
+    color: Colors.surfaceLight,
+  },
+  stepValue: {
+    fontSize: FontSize.lg,
+    fontWeight: '700',
+    color: Colors.text,
+    minWidth: 24,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
   },
   sectionHeader: {
     flexDirection: 'row',

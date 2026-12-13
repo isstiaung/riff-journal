@@ -11,6 +11,7 @@ import type { RiffPlayback } from '../../src/state/playbackMachine';
 import { describeUploadStatus } from '../../src/state/uploadStatus';
 import { formatRiffDate, parseRiffDate } from '../../src/utils/dates';
 import { formatDuration } from '../../src/utils/format';
+import { findPrompt } from '../../../shared/practicePlan';
 
 const MAX_VISIBLE_TAGS = 6;
 
@@ -50,6 +51,8 @@ const RiffRow = memo(function RiffRow({
 }) {
   const extraTags = riff.tags.length - MAX_VISIBLE_TAGS;
   const note = riff.note.trim();
+  const exercise = findPrompt(riff.promptId)?.title;
+  const practiceLine = [exercise, typeof riff.bpm === 'number' ? `${riff.bpm} bpm` : null].filter(Boolean).join(' · ');
   return (
     <Pressable
       style={[styles.riffCard, (playback === 'playing' || playback === 'loading') && styles.riffCardActive]}
@@ -75,6 +78,14 @@ const RiffRow = memo(function RiffRow({
           <Text style={styles.riffDuration}>{formatDuration(riff.durationSeconds)}</Text>
         </View>
       </View>
+      {practiceLine ? (
+        <View style={styles.practiceRow}>
+          <Ionicons name="musical-note" size={13} color={Colors.accent} />
+          <Text style={styles.practiceLine} numberOfLines={1}>
+            {practiceLine}
+          </Text>
+        </View>
+      ) : null}
       {waiting && <Text style={styles.pendingLabel}>Waiting to upload · plays from this phone</Text>}
       {playback === 'failed' && <Text style={styles.errorLabel}>Couldn’t play this riff. Check your connection.</Text>}
       {riff.tags.length > 0 && (
@@ -193,6 +204,19 @@ export default function TimelineScreen() {
 }
 
 const styles = StyleSheet.create({
+  practiceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: Spacing.xs,
+  },
+  practiceLine: {
+    flexShrink: 1,
+    fontSize: FontSize.sm,
+    color: Colors.accent,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
   container: {
     flex: 1,
     backgroundColor: Colors.background,

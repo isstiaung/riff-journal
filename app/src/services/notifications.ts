@@ -3,6 +3,8 @@ import { DEFAULT_REMINDER } from '../constants/config';
 
 import { loadJournal } from './journal';
 import { planReminders } from '../utils/reminderPlan';
+import { todaysPractice } from '../../../shared/practicePlan';
+import { getTodayIST } from '../utils/streaks';
 import type { NotificationPermission } from '../state/reminderStatus';
 
 export type { NotificationPermission };
@@ -120,7 +122,11 @@ export function applyReminder(
 
     // Uses the cached journal (server copy + riffs waiting to upload): no network needed.
     const journal = await loadJournal({ network: false });
+    // The exercise the next reminder is for: today's, or tomorrow's once today is recorded
+    const practice = todaysPractice(journal.riffs);
+    const recordedToday = journal.streaks.lastRecordedDate === getTodayIST();
     const plan = planReminders({
+      exercise: (recordedToday ? practice.next : practice.prompt).title,
       hour: settings.hour,
       minute: settings.minute,
       currentStreak: journal.streaks.currentStreak,

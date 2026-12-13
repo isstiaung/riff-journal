@@ -1,12 +1,15 @@
-// The Record screen's lifecycle. One-tap recording: the screen opens in `starting`, so tapping
-// Record on Home goes straight to recording. `idle` is only reached after something stopped
-// the take (too short, no mic permission, mic busy) and waits for "Try again".
+// The Record screen's lifecycle. One-tap recording: Record on Home opens the screen in `starting`,
+// so it goes straight to recording. A practice-plan exercise opens it in `idle` instead (read the
+// exercise, set the tempo, then Start), and its takes begin with a count-in. `idle` with a notice
+// is reached after something stopped the take (too short, no mic permission, mic busy).
 //
 //   starting ──STARTED──▶ recording ──STOP──▶ stopping ──STOPPED (long enough)──▶ review ──SAVE──▶ saving
-//      │                                          │                                ▲            │
-//      └──START_FAILED──▶ idle ◀──STOPPED (too short)                              └─SAVE_FAILED─┘
-//                          │
-//                          └──START──▶ starting
+//      │  │                   ▲                   │                                ▲            │
+//      │  └─COUNT_IN─▶ countIn┘ (BEAT ×n, then STARTED)                            └─SAVE_FAILED─┘
+//      │                  │                       │
+//      └──START_FAILED────┴──▶ idle ◀──STOPPED (too short)
+//                               │
+//                               └──START──▶ starting
 //
 // Saving ends by leaving the screen, so it has no "saved" state. Events that don't apply to the
 // current state return the same object, which useMachine reports as "not accepted".
@@ -23,6 +26,8 @@ export type RecordNotice =
 
 export type RecordState =
   | { kind: 'starting' }
+  /** Mic ready, metronome counting in; `beat` is 1-based */
+  | { kind: 'countIn'; beat: number }
   | { kind: 'idle'; notice: RecordNotice | null }
   | { kind: 'recording' }
   | { kind: 'stopping' }
@@ -31,6 +36,8 @@ export type RecordState =
 
 export type RecordEvent =
   | { type: 'START' }
+  | { type: 'COUNT_IN' }
+  | { type: 'BEAT' }
   | { type: 'STARTED' }
   | { type: 'START_FAILED'; reason: 'permissionDenied' | 'micUnavailable' }
   | { type: 'STOP' }
@@ -39,6 +46,8 @@ export type RecordEvent =
   | { type: 'SAVE_FAILED' };
 
 export const initialRecordState: RecordState = { kind: 'starting' };
+/** For a practice-plan exercise: show it first, start on tap. */
+export const readyRecordState: RecordState = { kind: 'idle', notice: null };
 
 export function recordReducer(state: RecordState, event: RecordEvent): RecordState {
   switch (state.kind) {
@@ -46,6 +55,13 @@ export function recordReducer(state: RecordState, event: RecordEvent): RecordSta
       return event.type === 'START' ? { kind: 'starting' } : state;
 
     case 'starting':
+      if (event.type === 'STARTED') return { kind: 'recording' };
+      if (event.type === 'COUNT_IN') return { kind: 'countIn', beat: 1 };
+      if (event.type === 'START_FAILED') return { kind: 'idle', notice: { kind: event.reason } };
+      return state;
+
+    case 'countIn':
+      if (event.type === 'BEAT') return { kind: 'countIn', beat: state.beat + 1 };
       if (event.type === 'STARTED') return { kind: 'recording' };
       if (event.type === 'START_FAILED') return { kind: 'idle', notice: { kind: event.reason } };
       return state;
@@ -72,5 +88,5 @@ export function recordReducer(state: RecordState, event: RecordEvent): RecordSta
 
 /** The microphone is (or is about to be) live. */
 export function isCapturing(state: RecordState): boolean {
-  return state.kind === 'starting' || state.kind === 'recording' || state.kind === 'stopping';
+  return state.kind === 'starting' || state.kind === 'countIn' || state.kind === 'recording' || state.kind === 'stopping';
 }

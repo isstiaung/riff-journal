@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recordReducer, initialRecordState, isCapturing, type RecordState, type RecordEvent } from '../app/src/state/recordMachine';
+import { recordReducer, initialRecordState, readyRecordState, isCapturing, type RecordState, type RecordEvent } from '../app/src/state/recordMachine';
 
 const run = (events: RecordEvent[], from: RecordState = initialRecordState) => events.reduce(recordReducer, from);
 
@@ -55,4 +55,25 @@ test('isCapturing is true only while the mic is live', () => {
   assert.equal(isCapturing({ kind: 'stopping' }), true);
   assert.equal(isCapturing({ kind: 'idle', notice: null }), false);
   assert.equal(isCapturing({ kind: 'review', uri: 'u', durationMs: 6000 }), false);
+});
+
+test('practice exercise: opens ready, then counts in before recording', () => {
+  let s: RecordState = readyRecordState;
+  assert.equal(isCapturing(s), false);
+  s = recordReducer(s, { type: 'START' });
+  assert.equal(s.kind, 'starting');
+  s = recordReducer(s, { type: 'COUNT_IN' });
+  assert.deepEqual(s, { kind: 'countIn', beat: 1 });
+  assert.equal(isCapturing(s), true); // the mic is prepared: closing must release it
+  s = recordReducer(s, { type: 'BEAT' });
+  s = recordReducer(s, { type: 'BEAT' });
+  assert.deepEqual(s, { kind: 'countIn', beat: 3 });
+  const counting = s;
+  assert.equal(recordReducer(counting, { type: 'STOP' }), counting); // no stopping a take that hasn't started
+  assert.equal(recordReducer(counting, { type: 'COUNT_IN' }), counting);
+  s = recordReducer(s, { type: 'STARTED' });
+  assert.equal(s.kind, 'recording');
+  assert.equal(recordReducer(counting, { type: 'START_FAILED', reason: 'micUnavailable' }).kind, 'idle');
+  // BEAT outside a count-in is ignored
+  assert.equal(recordReducer(s, { type: 'BEAT' }), s);
 });

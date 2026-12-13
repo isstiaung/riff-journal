@@ -19,6 +19,8 @@ export interface FixtureRiff {
   durationSeconds: number;
   tags: string[];
   note: string;
+  bpm?: number;
+  promptId?: string;
 }
 
 export interface FixtureMetadata {
@@ -58,11 +60,29 @@ function streaks(currentStreak: number, longestStreak: number, now: Date) {
   return { currentStreak, longestStreak, lastRecordedDate: istTime(now, 0).slice(0, 10) };
 }
 
+// The first plan exercises and their starting tempos (shared/practicePlan.ts). Copied rather than
+// imported, so Node can load this file directly for the web dev server.
+const PLAN_START: [string, number | null][] = [
+  ['open-chords', 70], ['spider-warmup', 60], ['g-c-changes', 60], ['strum-d-du-udu', 70], ['am-pentatonic', 60],
+  ['riff-you-know', null], ['am-f-c-g', 70], ['am-arpeggio', 60], ['power-chords', 80], ['hammer-pull', 60],
+  ['improvise-am', null], ['barre-f', null], ['strum-changes', 70], ['your-choice', null],
+];
+
+/** Practice fields for the riff on the `position`-th practice day: the plan in order, tempos climbing each round. */
+function planned(position: number): Pick<FixtureRiff, 'promptId' | 'bpm'> {
+  const [promptId, start] = PLAN_START[position % PLAN_START.length];
+  const round = Math.floor(position / PLAN_START.length);
+  return start === null ? { promptId } : { promptId, bpm: start + round * 4 };
+}
+
 function demo(now: Date): FixtureMetadata {
   const notes = ['Working on Em to C transition', '', 'Cleaner barre on F', '', 'Pentatonic box 1 at 80bpm', ''];
   const tagSets = [['chords'], ['fingerpicking', 'song'], ['scales'], ['strumming'], ['riff', 'noodling'], ['exercise']];
   const days = [0, 1, 2, 3, 4, 6, 7, 9, 12, 13, 14, 17, 20, 23, 27, 30, 31, 34, 38, 41];
-  const riffs = days.map((d, i): FixtureRiff => riff(now, i, d, { tags: tagSets[i % 6], note: notes[i % 6], durationSeconds: 22 + (i * 3) % 9 }));
+  // Every riff follows the practice plan except every fourth, which is a free recording
+  const riffs = days.map((d, i): FixtureRiff =>
+    riff(now, i, d, { tags: tagSets[i % 6], note: notes[i % 6], durationSeconds: 22 + (i * 3) % 9, ...(i % 4 === 3 ? {} : planned(days.length - 1 - i)) })
+  );
   return {
     riffs,
     streaks: streaks(5, 9, now),
@@ -94,9 +114,10 @@ function worst(now: Date): FixtureMetadata {
       durationSeconds: 5,
     }),
     // Non-Latin text and emoji, as people type them
-    riff(now, 3, 1, { tags: ['रियाज़', '練習'], note: '🎸🔥 Raag Yaman आलाप on guitar — slide from Ni to Re', durationSeconds: 17 }),
+    riff(now, 3, 1, { tags: ['रियाज़', '練習'], note: '🎸🔥 Raag Yaman आलाप on guitar — slide from Ni to Re', durationSeconds: 17, promptId: 'strum-changes', bpm: 300 }),
     // Markup typed into a note must render as literal text
-    riff(now, 4, 2, { tags: ['<b>bold</b>'], note: '<script>alert(1)</script> &amp; **not bold**', durationSeconds: 29 }),
+    // An exercise id this build doesn't know (removed from the plan): shows the tempo, no name
+    riff(now, 4, 2, { tags: ['<b>bold</b>'], note: '<script>alert(1)</script> &amp; **not bold**', durationSeconds: 29, promptId: 'removed-exercise', bpm: 20 }),
     // Unbreakable tag and URL-like note
     riff(now, 5, 3, {
       tags: ['IMG_20250914_183022_HDR_edited.m4a'],

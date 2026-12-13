@@ -19,5 +19,8 @@ export function fitRiffToLimits(riff: Riff): Riff {
     tags,
     note: String(riff.note ?? '').slice(0, MAX_NOTE_LENGTH),
     durationSeconds: Math.min(MAX_DURATION_SECONDS, Math.max(0, Math.round(Number(riff.durationSeconds) || 0))),
+    // Optional practice fields: drop anything the API would refuse rather than lose the riff
+    bpm: Number.isInteger(riff.bpm) && riff.bpm! >= 20 && riff.bpm! <= 300 ? riff.bpm : undefined,
+    promptId: typeof riff.promptId === 'string' && /^[a-z0-9-]{1,40}$/.test(riff.promptId) ? riff.promptId : undefined,
   };
 }

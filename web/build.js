@@ -42,6 +42,7 @@ require('esbuild').buildSync({
       "export * from '../shared/streaks';",
       "export * from '../shared/calendar';",
       "export * from '../shared/compare';",
+      "export * from '../shared/practicePlan';",
     ].join('\n'),
     resolveDir: __dirname,
     loader: 'ts',

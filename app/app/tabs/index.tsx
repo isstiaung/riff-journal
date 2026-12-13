@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, Alert, ScrollView } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -10,9 +10,16 @@ import { useJournal } from '../../src/hooks/useJournal';
 import { useRiffPlayer } from '../../src/hooks/useRiffPlayer';
 import { syncPendingUploads } from '../../src/services/offlineQueue';
 import { describeUploadStatus, type UploadStatus } from '../../src/state/uploadStatus';
-import { hasRecordedToday } from '../../src/utils/streaks';
 import { formatCount, formatTotalTime } from '../../src/utils/format';
 import { pickThenAndNow } from '../../../shared/compare';
+import { weekProgress } from '../../../shared/calendar';
+import { todaysPractice, suggestTempo } from '../../../shared/practicePlan';
+import { usePracticeSettings } from '../../src/services/practiceSettings';
+import { subscribeToCelebrations, takeCelebration } from '../../src/services/celebrationStore';
+import type { Celebration } from '../../src/utils/celebration';
+import WeekGoal from '../../src/components/WeekGoal';
+import TodayPractice from '../../src/components/TodayPractice';
+import CelebrationBanner from '../../src/components/CelebrationBanner';
 import PracticeCalendar from '../../src/components/PracticeCalendar';
 import ThenVsNow from '../../src/components/ThenVsNow';
 
@@ -65,7 +72,33 @@ export default function HomeScreen() {
   const pair = useMemo(() => (journal ? pickThenAndNow(journal.riffs) : null), [journal]);
 
   const streaks = journal?.streaks;
-  const recordedToday = streaks ? hasRecordedToday(streaks) : false;
+  const { weeklyGoal } = usePracticeSettings();
+  const week = useMemo(() => (journal ? weekProgress(journal.riffs) : null), [journal]);
+  const [skip, setSkip] = useState(0);
+  const practice = useMemo(() => (journal ? todaysPractice(journal.riffs, { skip }) : null), [journal, skip]);
+  const tempo = useMemo(() => (journal && practice ? suggestTempo(practice.prompt, journal.riffs) : null), [journal, practice]);
+
+  // The moment after a save, handed over by the Record screen
+  const [celebration, setCelebration] = useState<Celebration | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      const show = () => {
+        const c = takeCelebration();
+        if (c) setCelebration(c);
+      };
+      show();
+      return subscribeToCelebrations(show);
+    }, [])
+  );
+  // A new day resets "Another"
+  useEffect(() => setSkip(0), [week?.days.find((d) => d.isToday)?.day]);
+
+  const startPractice = () => {
+    if (!practice) return;
+    const params: Record<string, string> = { promptId: practice.prompt.id };
+    if (tempo?.bpm) params.bpm = String(tempo.bpm);
+    router.push({ pathname: '/record', params });
+  };
   const totalSeconds = useMemo(() => (journal?.riffs ?? []).reduce((s, r) => s + (Number(r.durationSeconds) || 0), 0), [journal]);
   const upload: UploadStatus = view.status === 'ready' ? view.upload : { kind: 'synced' };
   const uploadText = describeUploadStatus(upload);
@@ -78,18 +111,20 @@ export default function HomeScreen() {
 
         {/* Streak: the first thing you see. Placeholder dashes until the cached journal loads (one frame). */}
         <View style={styles.streakContainer} accessible accessibilityLabel={`${streaks?.currentStreak ?? 0} day streak`}>
-          <Text style={styles.streakEmoji}>🔥</Text>
-          <Text style={styles.streakCount} numberOfLines={1} adjustsFontSizeToFit>
-            {streaks ? formatCount(streaks.currentStreak) : '–'}
-          </Text>
-          <Text style={styles.streakLabel}>day streak</Text>
+          <View style={styles.streakRow}>
+            <Text style={styles.streakEmoji}>🔥</Text>
+            <Text style={styles.streakCount} numberOfLines={1} adjustsFontSizeToFit>
+              {streaks ? formatCount(streaks.currentStreak) : '–'}
+            </Text>
+          </View>
+          <Text style={styles.streakLabel}>{streaks && streaks.currentStreak === 0 ? 'day streak · start one today' : 'day streak'}</Text>
         </View>
 
-        <View style={[styles.todayStatus, recordedToday && styles.todayStatusDone]}>
-          <Text style={[styles.todayText, recordedToday && styles.todayTextDone]}>
-            {recordedToday ? '✓ Recorded today' : 'No riff yet today'}
-          </Text>
-        </View>
+        <WeekGoal week={week} goal={weeklyGoal} />
+
+        {practice && tempo && (
+          <TodayPractice today={practice} tempo={tempo} onStart={startPractice} onAnother={() => setSkip((n) => n + 1)} />
+        )}
 
         <View style={styles.statsRow}>
           <Stat value={streaks ? formatCount(streaks.longestStreak) : '–'} label="best streak" />
@@ -97,7 +132,7 @@ export default function HomeScreen() {
           <Stat value={journal ? formatTotalTime(totalSeconds) : '–'} label="played" />
         </View>
 
-        {/* Then vs now sits above the fold: it is the part of Home that pays you back. */}
+        {/* Then vs now: the part of Home that pays you back. */}
         {pair ? (
           <ThenVsNow
             pair={pair}
@@ -115,6 +150,8 @@ export default function HomeScreen() {
 
         <PracticeCalendar riffs={journal?.riffs ?? []} horizontalInset={SCREEN_PADDING * 2} />
       </ScrollView>
+
+      {celebration && <CelebrationBanner celebration={celebration} onDone={() => setCelebration(null)} />}
 
       <View style={styles.footer}>
         <RecordButton onPress={() => router.push('/record')} />
@@ -171,10 +208,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'stretch',
   },
+  streakRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    maxWidth: '100%',
+  },
   streakEmoji: {
-    fontSize: 36,
+    fontSize: 40,
   },
   streakCount: {
+    flexShrink: 1,
     fontSize: FontSize.giant,
     fontWeight: '800',
     color: Colors.streakFire,
@@ -184,26 +228,6 @@ const styles = StyleSheet.create({
   streakLabel: {
     fontSize: FontSize.md,
     color: Colors.textSecondary,
-  },
-  todayStatus: {
-    marginTop: -Spacing.sm,
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-    backgroundColor: Colors.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  todayStatusDone: {
-    borderColor: Colors.success,
-  },
-  todayText: {
-    fontSize: FontSize.md,
-    color: Colors.textSecondary,
-    fontWeight: '500',
-  },
-  todayTextDone: {
-    color: Colors.text,
   },
   statsRow: {
     flexDirection: 'row',

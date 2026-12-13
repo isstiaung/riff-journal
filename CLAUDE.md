@@ -52,7 +52,9 @@ my-riff-journal/
       "recordedAt": "2026-04-05T21:30:00+05:30",
       "durationSeconds": 28,
       "tags": ["chords", "fingerpicking"],
-      "note": "Working on Em to C transition"
+      "note": "Working on Em to C transition",
+      "bpm": 68,
+      "promptId": "g-c-changes"
     }
   ],
   "streaks": {
@@ -63,18 +65,40 @@ my-riff-journal/
 }
 ```
 
+`bpm` (20–300, metronome tempo) and `promptId` (practice-plan exercise) are optional; riffs recorded
+without the practice plan don't have them. **Deploy the API before shipping an app that sends them**:
+an older `POST /api/riffs` keeps only the fields it knows and silently drops these.
+
+## Practice plan ("back to guitar")
+
+The motivation loop, built for getting back into playing: Home always says what to play today.
+- `shared/practicePlan.ts`: 14 short exercises that repeat in rounds. The plan advances by **days you
+  practised**, not calendar days, so a missed day never skips one. "Another" shows the next one for today.
+- Tempo: each exercise suggests last time's bpm + 4 (capped), or its starting tempo. The Record screen
+  opens ready (exercise + tempo stepper), then a one-bar **count-in** (`app/src/hooks/useMetronome.ts`,
+  click assets in `app/assets/`), with the click kept on during the take unless turned off in Settings.
+- After every save Home shows one line worth saying (`app/src/utils/celebration.ts`): first riff,
+  streak milestones, personal best, weekly goal reached, comeback, and the tempo vs last time.
+- Weekly goal (default 4 days, Settings → Practice): a forgiving target next to the strict streak.
+- The next reminder names the exercise ("Today: G ↔ C changes. …").
+- Ids are stored on riffs: keep them stable. Removed exercises still show their tempo, without a name.
+
 ## App Screens
 
 ### 1. Home Screen
-- Current streak counter displayed prominently, today's status ("✓ Recorded today" / "No riff yet today")
+- Current streak counter displayed prominently
+- **This week**: Monday-first dots for the IST week (today ringed, recorded days ticked) and the weekly goal (`shared/calendar.ts` `weekProgress`)
+- **Today's practice** card: exercise, how to play it, suggested tempo ("68 bpm · last time 64"), "Practice with count-in"; once done, "Tomorrow: …"
 - Stats row: best streak, total riffs, total time played
 - **Practice calendar**: GitHub-style grid of IST days (`shared/calendar.ts`), as many weeks as fit the screen
 - **Then vs now** card: your newest riff next to the one closest to 30 days earlier (at least 7 days apart, `shared/compare.ts`); tap either side, or "Play then → now" to hear both in a row. Before that exists, a hint card
 - Large circular **Record** button pinned at the bottom (haptic on touch-down), with a fixed-height upload-status line under it
+- After a save, a banner over the top of Home for 5 s (absolutely positioned, so nothing moves)
 - Bottom nav: Home | Timeline | Settings
 
 ### 2. Recording Screen
 - **One tap**: Record on Home opens this screen already recording (no second "ready" tap)
+- **From Today's practice**: opens ready, showing the exercise and a tempo stepper (± 2 bpm); Start → 4-click count-in → recording, beat dots pulsing; the exercise's tag is pre-selected
 - Shows a **30-second countdown** (circular progress ring) and a live waveform
 - Auto-stops at 30 seconds, or user can tap Stop early
 - Too short (< 5 s), mic permission denied or mic busy → an inline message and "Try again" (no alert)
@@ -94,6 +118,7 @@ my-riff-journal/
 
 ### 4. Settings Screen
 - **Daily reminder (smart)** — time picker, default 9:00 PM IST. Only fires on days you haven't recorded yet, and names the streak at stake ("Your 6-day streak ends at midnight"). Implemented as two months (60 days) of one-off notifications, so reminders continue even if the app isn't opened for weeks, planned by `app/src/utils/reminderPlan.ts` and rebuilt on launch, foreground, every save and every settings change
+- **Practice** — weekly goal (1–7 days) and "Click while recording"
 - **Export all data** — downloads `metadata.json`
 - **API connection status** — green/red indicator showing if the API is reachable
 - **About** — version number, "Built with Claude Code"
@@ -124,7 +149,7 @@ flags and refs. They are pure (no React Native imports), so they are unit-tested
 
 | Machine | File | States |
 | --- | --- | --- |
-| Record screen | `app/src/state/recordMachine.ts` | starting → recording → stopping → review → saving; idle (with a notice) after a failed or too-short take |
+| Record screen | `app/src/state/recordMachine.ts` | starting → (countIn →) recording → stopping → review → saving; idle (ready, or with a notice after a failed or too-short take) |
 | Riff playback (Timeline, Then vs now) | `app/src/state/playbackMachine.ts` | idle / loading / playing / failed, with a play queue and a `seq` that makes stale async results no-ops |
 | Upload status line | `app/src/state/uploadStatus.ts` | synced / offline / uploading / waiting / rejected (derived, never stored) |
 | Reminder + API status (Settings) | `app/src/state/reminderStatus.ts` | off / checking / on / blocked / unavailable; checking / connected / unreachable |
@@ -245,7 +270,7 @@ A read-only web app for browsing and playing all riffs from any device. Hosted o
 POST /api/auth         → Validates password, sets auth cookie
 GET  /api/metadata     → Fetches metadata.json from S3, returns JSON (version in X-Metadata-ETag header)
 PUT  /api/metadata     → Replaces metadata.json (older app builds and manual fixes; honours If-Match; refuses to drop existing riffs unless ?allowRemovals=true)
-POST /api/riffs        → Appends one riff to metadata.json (server-side merge, S3 conditional write, idempotent by id)
+POST /api/riffs        → Appends one riff to metadata.json (server-side merge, S3 conditional write, idempotent by id; optional bpm and promptId)
 POST /api/upload       → Accepts multipart audio file, uploads to S3 (riffs/ prefix)
 GET  /api/riff/:key    → Generates S3 presigned URL for a riff audio file
 GET  /api/digest/:key  → Generates S3 presigned URL for a digest audio file
@@ -341,6 +366,7 @@ riff-journal/
 │   ├── streaks.ts              # Streak rules + IST day helpers used by the app and the API
 │   ├── calendar.ts             # Practice calendar (app Home + web dashboard)
 │   ├── compare.ts              # Then vs now pairing (app Home + web dashboard)
+│   ├── practicePlan.ts         # "Back to guitar" exercises, today's exercise, tempo suggestions
 │   └── fixtures.ts             # Dev-only datasets (web dev server, app dev switch)
 ├── tests/                      # node tests/run.mjs
 ├── CLAUDE.md
@@ -352,7 +378,7 @@ riff-journal/
 
 - iOS support (Android only for now)
 - Social sharing
-- Tuner / metronome (candidate for a later version)
+- Tuner (needs pitch detection). A count-in metronome is in, as part of the practice plan
 - Audio effects or editing
 - Waveform analysis / pitch detection
 - Migration to DynamoDB (only if metadata.json exceeds practical size)

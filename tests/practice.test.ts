@@ -68,3 +68,11 @@ test('reminders: broken streak, and a time that already passed today', () => {
   assert.equal(plan[0].body, 'Record a 30-second riff today.');
   assert.equal(planReminders({ hour: 21, minute: 0, currentStreak: 0, longestStreak: 0, lastRecordedDate: '', now: NOW })[0].title, '🎸 Time to riff');
 });
+
+test('the next reminder names the exercise; later ones stay generic', async () => {
+  const { planReminders } = await import('../app/src/utils/reminderPlan');
+  const plan = planReminders({ hour: 21, minute: 0, currentStreak: 3, longestStreak: 5, lastRecordedDate: '2026-12-15', exercise: 'G ↔ C changes', now: new Date('2026-12-16T04:30:00Z'), days: 5 });
+  assert.match(plan[0].title, /3-day streak/);
+  assert.match(plan[0].body, /^Today: G ↔ C changes\. /);
+  assert.ok(plan.slice(1).every((r) => !r.body.includes('G ↔ C')));
+});

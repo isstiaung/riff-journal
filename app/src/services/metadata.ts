@@ -9,6 +9,10 @@ export interface Riff {
   durationSeconds: number;
   tags: string[];
   note: string;
+  /** Metronome tempo the riff was played to (practice plan) */
+  bpm?: number;
+  /** Practice-plan exercise (shared/practicePlan.ts) */
+  promptId?: string;
 }
 
 export interface Streaks {
