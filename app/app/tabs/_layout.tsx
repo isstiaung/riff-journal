@@ -1,18 +1,14 @@
 import { Tabs } from 'expo-router';
-import { Platform, Text } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, FontSize } from '../../src/constants/theme';
 
-function TabIcon({ name, focused }: { name: string; focused: boolean }) {
-  const icons: Record<string, string> = {
-    home: '🎸',
-    timeline: '📋',
-    settings: '⚙️',
-  };
-  return (
-    <Text style={{ fontSize: focused ? 24 : 20, opacity: focused ? 1 : 0.5 }}>
-      {icons[name] || '•'}
-    </Text>
+type IconName = keyof typeof Ionicons.glyphMap;
+
+// Vector icons tint with the tab colour and keep one size, so switching tabs never nudges the bar.
+function tabIcon(name: IconName, focusedName: IconName) {
+  return ({ focused, color }: { focused: boolean; color: string }) => (
+    <Ionicons name={focused ? focusedName : name} size={24} color={color} />
   );
 }
 
@@ -44,21 +40,21 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Home',
-          tabBarIcon: ({ focused }) => <TabIcon name="home" focused={focused} />,
+          tabBarIcon: tabIcon('musical-notes-outline', 'musical-notes'),
         }}
       />
       <Tabs.Screen
         name="timeline"
         options={{
           title: 'Timeline',
-          tabBarIcon: ({ focused }) => <TabIcon name="timeline" focused={focused} />,
+          tabBarIcon: tabIcon('list-outline', 'list'),
         }}
       />
       <Tabs.Screen
         name="settings"
         options={{
           title: 'Settings',
-          tabBarIcon: ({ focused }) => <TabIcon name="settings" focused={focused} />,
+          tabBarIcon: tabIcon('settings-outline', 'settings'),
         }}
       />
     </Tabs>

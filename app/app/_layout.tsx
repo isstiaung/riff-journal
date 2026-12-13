@@ -7,6 +7,10 @@ import { Colors } from '../src/constants/theme';
 import { syncPendingUploads } from '../src/services/offlineQueue';
 import { refreshReminders } from '../src/services/notifications';
 
+// Dev builds only. A guarded require (not an import) so release bundles leave out the switch and
+// the fixture data entirely.
+const DevDataToggle: React.ComponentType | null = __DEV__ ? require('../src/dev/DevDataToggle').default : null;
+
 function syncQuietly() {
   syncPendingUploads().catch(() => undefined);
 }
@@ -57,6 +61,7 @@ export default function RootLayout() {
           }}
         />
       </Stack>
+      {DevDataToggle && <DevDataToggle />}
     </>
   );
 }

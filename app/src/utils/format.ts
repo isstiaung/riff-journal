@@ -19,7 +19,8 @@ export function formatTotalTime(seconds: number): string {
   if (minutes < 60) return `${minutes} min`;
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  return m ? `${formatCount(h)} h ${m} min` : `${formatCount(h)} h`;
+  // From 10 hours up the minutes stop mattering, and the stat stays short enough for one line.
+  return m && h < 10 ? `${h} h ${m} min` : `${formatCount(h)} h`;
 }
 
 export function plural(n: number, one: string, many: string): string {

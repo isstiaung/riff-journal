@@ -159,13 +159,21 @@ export default function SettingsScreen() {
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Daily Reminder</Text>
             <Switch
+              accessibilityLabel="Daily reminder"
               value={saved.enabled}
               onValueChange={toggleReminder}
               trackColor={{ false: Colors.surfaceLight, true: Colors.accentDim }}
               thumbColor={saved.enabled ? Colors.accent : Colors.textMuted}
             />
           </View>
-          <Pressable style={styles.timeButton} onPress={openTimePicker}>
+          <Pressable
+            style={styles.timeButton}
+            onPress={openTimePicker}
+            android_ripple={{ color: Colors.ripple }}
+            accessibilityRole="button"
+            accessibilityLabel={`Reminder time, ${timeLabel}`}
+            accessibilityHint="Opens the time picker"
+          >
             <Text style={styles.timeButtonLabel}>Reminder time</Text>
             <Text style={styles.timeButtonValue}>{timeLabel}</Text>
           </Pressable>
@@ -174,7 +182,7 @@ export default function SettingsScreen() {
           )}
           <Text style={styles.reminderSummary}>{describeReminderStatus(reminder)}</Text>
           {reminder.kind === 'blocked' && (
-            <Pressable onPress={() => Linking.openSettings()}>
+            <Pressable onPress={() => Linking.openSettings()} style={styles.linkButton} accessibilityRole="button" hitSlop={4}>
               <Text style={styles.retryText}>Open Android settings</Text>
             </Pressable>
           )}
@@ -183,7 +191,7 @@ export default function SettingsScreen() {
         {/* Export */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Export Data</Text>
-          <Pressable style={styles.exportBtn} onPress={exportData}>
+          <Pressable style={styles.exportBtn} onPress={exportData} android_ripple={{ color: Colors.ripple }} accessibilityRole="button">
             <Text style={styles.exportBtnText}>Export metadata.json</Text>
           </Pressable>
         </View>
@@ -201,7 +209,7 @@ export default function SettingsScreen() {
             <Text style={styles.statusText}>
               {CONNECTION_LABELS[connection]}
             </Text>
-            <Pressable onPress={testConnection}>
+            <Pressable onPress={testConnection} style={styles.linkButton} accessibilityRole="button" accessibilityLabel="Check the API connection again">
               <Text style={styles.retryText}>Retry</Text>
             </Pressable>
           </View>
@@ -253,7 +261,14 @@ const styles = StyleSheet.create({
     color: Colors.text,
     marginBottom: Spacing.sm,
   },
+  linkButton: {
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.sm,
+  },
   timeButton: {
+    overflow: 'hidden',
+    minHeight: 56,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -272,11 +287,15 @@ const styles = StyleSheet.create({
     color: Colors.accent,
   },
   reminderSummary: {
+    minHeight: 40, // two lines reserved, so the summary changing never moves the sections below
     fontSize: FontSize.sm,
     color: Colors.textSecondary,
     marginTop: Spacing.md,
   },
   exportBtn: {
+    overflow: 'hidden',
+    minHeight: 48,
+    justifyContent: 'center',
     backgroundColor: Colors.surfaceLight,
     paddingVertical: Spacing.md,
     borderRadius: 8,
@@ -298,6 +317,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   statusText: {
+    fontVariant: ['tabular-nums'],
     fontSize: FontSize.md,
     color: Colors.text,
     flex: 1,

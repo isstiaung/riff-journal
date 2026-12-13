@@ -1,5 +1,7 @@
-// Dev-only datasets for the fixture server (web/dev/server.mjs). Never deployed: build.js copies src/ only.
-// Every dataset is shaped exactly like GET /api/metadata. Dates are relative to "now" so streaks stay live.
+// Dev-only datasets, shaped exactly like GET /api/metadata, used by the web fixture server
+// (web/dev/server.mjs) and the app's dev data switch (app/src/dev/DevDataToggle.tsx, __DEV__ only).
+// Never deployed: web/build.js copies src/ only, and the app only reads this in __DEV__.
+// Dates are relative to "now" so streaks stay live. Plain TypeScript (types only), so Node runs it directly.
 //
 // demo  - kind data, the way the pages were designed
 // worst - the realistic worst case for every rendered field (limits from web/functions/api/riffs.ts)
@@ -7,21 +9,39 @@
 // one   - a single riff, so every count is exactly 1
 // huge  - 1,500 riffs (four years of daily practice) to check render cost
 
-const DAY = 86_400_000;
 const IST = 330 * 60_000;
 
+export interface FixtureRiff {
+  id: string;
+  filename: string;
+  s3Key: string;
+  recordedAt: string;
+  durationSeconds: number;
+  tags: string[];
+  note: string;
+}
+
+export interface FixtureMetadata {
+  riffs: FixtureRiff[];
+  streaks: { currentStreak: number; longestStreak: number; lastRecordedDate: string };
+  digests: { weekOf: string; s3Key: string; riffCount: number | null; totalDurationSeconds: number | null; createdAt: string | null }[];
+}
+
+type Extra = Partial<FixtureRiff> & { hh?: number; mm?: number };
+
 /** An ISO time `daysAgo` IST days back, at hh:mm IST. */
-function istTime(now, daysAgo, hh = 21, mm = 15) {
+function istTime(now: Date, daysAgo: number, hh = 21, mm = 15): string {
   const istNow = new Date(now.getTime() + IST);
   const base = Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate() - daysAgo, hh, mm);
   return new Date(base - IST).toISOString();
 }
 
-function riff(now, n, daysAgo, extra = {}) {
+function riff(now: Date, n: number, daysAgo: number, extra: Extra = {}): FixtureRiff {
   const recordedAt = extra.recordedAt ?? istTime(now, daysAgo, extra.hh, extra.mm);
   const t = new Date(recordedAt);
   const day = Number.isNaN(t.getTime()) ? '2026-01-01' : new Date(t.getTime() + IST).toISOString().slice(0, 10);
   const filename = `${day}_${1700000000 + n}.m4a`;
+  const { hh: _hh, mm: _mm, ...fields } = extra;
   return {
     id: `fixture-${n}`,
     filename,
@@ -30,19 +50,19 @@ function riff(now, n, daysAgo, extra = {}) {
     durationSeconds: 28,
     tags: ['chords'],
     note: '',
-    ...extra,
+    ...fields,
   };
 }
 
-function streaks(currentStreak, longestStreak, now) {
+function streaks(currentStreak: number, longestStreak: number, now: Date) {
   return { currentStreak, longestStreak, lastRecordedDate: istTime(now, 0).slice(0, 10) };
 }
 
-function demo(now) {
+function demo(now: Date): FixtureMetadata {
   const notes = ['Working on Em to C transition', '', 'Cleaner barre on F', '', 'Pentatonic box 1 at 80bpm', ''];
   const tagSets = [['chords'], ['fingerpicking', 'song'], ['scales'], ['strumming'], ['riff', 'noodling'], ['exercise']];
   const days = [0, 1, 2, 3, 4, 6, 7, 9, 12, 13, 14, 17, 20, 23, 27, 30, 31, 34, 38, 41];
-  const riffs = days.map((d, i) => riff(now, i, d, { tags: tagSets[i % 6], note: notes[i % 6], durationSeconds: 22 + (i * 3) % 9 }));
+  const riffs = days.map((d, i): FixtureRiff => riff(now, i, d, { tags: tagSets[i % 6], note: notes[i % 6], durationSeconds: 22 + (i * 3) % 9 }));
   return {
     riffs,
     streaks: streaks(5, 9, now),
@@ -53,7 +73,7 @@ function demo(now) {
   };
 }
 
-function worst(now) {
+function worst(now: Date): FixtureMetadata {
   const twentyTags = [
     'chords', 'scales', 'song', 'fingerpicking', 'strumming', 'noodling', 'riff', 'exercise',
     'alternate-picking', 'travis-picking', 'drop-d', 'capo-2', 'barre-chords', 'hammer-ons',
@@ -103,11 +123,11 @@ function worst(now) {
   };
 }
 
-function empty() {
+function empty(): FixtureMetadata {
   return { riffs: [], streaks: { currentStreak: 0, longestStreak: 0, lastRecordedDate: '' }, digests: [] };
 }
 
-function one(now) {
+function one(now: Date): FixtureMetadata {
   return {
     riffs: [riff(now, 1, 0, { durationSeconds: 1, tags: ['riff'], note: 'First one!' })],
     streaks: streaks(1, 1, now),
@@ -115,9 +135,9 @@ function one(now) {
   };
 }
 
-function huge(now) {
+function huge(now: Date): FixtureMetadata {
   const tags = [['chords'], ['scales', 'exercise'], ['song'], ['fingerpicking'], ['strumming', 'riff']];
-  const riffs = [];
+  const riffs: FixtureRiff[] = [];
   for (let i = 0; i < 1500; i++) {
     riffs.push(riff(now, i, i, { tags: tags[i % 5], note: i % 3 === 0 ? 'Daily warmup then a song' : '', durationSeconds: 15 + (i % 16) }));
   }
@@ -125,12 +145,14 @@ function huge(now) {
 }
 
 export const DATASETS = { demo, worst, empty, one, huge };
+export type DatasetName = keyof typeof DATASETS;
+export const DATASET_LABELS: Record<DatasetName, string> = { demo: 'Demo', worst: 'Worst case', empty: 'Empty', one: 'One', huge: '1,500' };
 
-export function getDataset(name, now = new Date()) {
-  const make = DATASETS[name] ?? DATASETS.demo;
+export function getDataset(name: string, now = new Date()): FixtureMetadata {
+  const make = DATASETS[name as DatasetName] ?? DATASETS.demo;
   const data = make(now);
   // GET /api/metadata returns riffs newest-first (withLiveStreaks); invalid dates sort last.
-  const time = (r) => { const t = new Date(r.recordedAt).getTime(); return Number.isNaN(t) ? -Infinity : t; };
+  const time = (r: FixtureRiff) => { const t = new Date(r.recordedAt).getTime(); return Number.isNaN(t) ? -Infinity : t; };
   data.riffs.sort((a, b) => time(b) - time(a));
   return data;
 }

@@ -36,8 +36,13 @@ export function useJournal({ syncOnFocus = false }: { syncOnFocus?: boolean } = 
       if (redrawTimer.current) clearTimeout(redrawTimer.current);
       redrawTimer.current = setTimeout(() => refresh(false), 150);
     });
+    // Dev builds only: redraw when the fixture data switch changes.
+    const unsubscribeDev = __DEV__
+      ? (require('../dev/devData') as typeof import('../dev/devData')).subscribeToDevData(() => refresh(false))
+      : () => undefined;
     return () => {
       unsubscribe();
+      unsubscribeDev();
       if (redrawTimer.current) clearTimeout(redrawTimer.current);
     };
   }, [refresh]);

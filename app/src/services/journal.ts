@@ -1,5 +1,5 @@
 import { emptyMetadata, fetchMetadata, getCachedServerMetadata, type Digest, type Metadata, type Riff, type Streaks } from './metadata';
-import { getPendingUploads } from './offlineQueue';
+import { getPendingUploads, type PendingUpload } from './offlineQueue';
 import { computeStreaks } from '../utils/streaks';
 
 export interface Journal {
@@ -23,6 +23,15 @@ export interface Journal {
  * to redraw after the upload queue changes.
  */
 export async function loadJournal({ network = true }: { network?: boolean } = {}): Promise<Journal> {
+  if (__DEV__) {
+    const { getDevData, devFixture } = require('../dev/devData') as typeof import('../dev/devData');
+    const choice = getDevData();
+    if (choice !== 'live') {
+      const f = devFixture(choice);
+      return { ...buildJournal(f.metadata, []), pendingCount: f.pendingCount, pendingError: f.pendingError };
+    }
+  }
+
   let metadata: Metadata;
   let offline = false;
   if (network) {
@@ -39,6 +48,10 @@ export async function loadJournal({ network = true }: { network?: boolean } = {}
 
   // A broken queue must not blank the screens: show the server copy without it.
   const pending = await getPendingUploads().catch(() => []);
+  return { ...buildJournal(metadata, pending), offline };
+}
+
+function buildJournal(metadata: Metadata, pending: PendingUpload[]): Journal {
   const onServer = new Set(metadata.riffs.map((r) => r.id));
   const pendingLocalUris: Record<string, string> = {};
   const queuedOnly: Riff[] = [];
@@ -60,6 +73,6 @@ export async function loadJournal({ network = true }: { network?: boolean } = {}
     pendingLocalUris,
     pendingCount: pending.length,
     pendingError: pending.find((p) => p.lastError)?.lastError ?? null,
-    offline,
+    offline: false,
   };
 }
