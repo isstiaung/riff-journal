@@ -34,4 +34,23 @@ if (fs.existsSync(pagesDir)) {
   fs.rmdirSync(pagesDir);
 }
 
+// The streak, calendar and then-vs-now logic lives once in ../shared (TypeScript). Bundle it into
+// one ES module the pages import as /js/shared.js.
+require('esbuild').buildSync({
+  stdin: {
+    contents: [
+      "export * from '../shared/streaks';",
+      "export * from '../shared/calendar';",
+      "export * from '../shared/compare';",
+    ].join('\n'),
+    resolveDir: __dirname,
+    loader: 'ts',
+  },
+  bundle: true,
+  format: 'esm',
+  target: 'es2019',
+  outfile: path.join(distDir, 'js', 'shared.js'),
+  logLevel: 'error',
+});
+
 console.log('Build complete → dist/');

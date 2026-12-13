@@ -66,24 +66,24 @@ my-riff-journal/
 ## App Screens
 
 ### 1. Home Screen
-- Large circular **Record** button (center, dominant)
-- Current streak counter displayed prominently
-- Longest streak shown smaller below
-- Today's status: "Recorded today" or "No riff yet today"
+- Current streak counter displayed prominently, today's status ("✓ Recorded today" / "No riff yet today")
+- Stats row: best streak, total riffs, total time played
+- **Practice calendar**: GitHub-style grid of IST days (`shared/calendar.ts`), as many weeks as fit the screen
+- **Then vs now** card: your newest riff next to the one closest to 30 days earlier (at least 7 days apart, `shared/compare.ts`); tap either side, or "Play then → now" to hear both in a row. Before that exists, a hint card
+- Large circular **Record** button pinned at the bottom (haptic on touch-down), with a fixed-height upload-status line under it
 - Bottom nav: Home | Timeline | Settings
 
 ### 2. Recording Screen
-- Triggered by tapping Record
-- Shows a **30-second countdown timer** (circular progress ring)
-- Waveform visualizer showing audio input in real-time
+- **One tap**: Record on Home opens this screen already recording (no second "ready" tap)
+- Shows a **30-second countdown** (circular progress ring) and a live waveform
 - Auto-stops at 30 seconds, or user can tap Stop early
+- Too short (< 5 s), mic permission denied or mic busy → an inline message and "Try again" (no alert)
 - After stopping:
   - Playback button to review
-  - **Tag selector**: chips for common tags — `chords`, `scales`, `song`, `fingerpicking`, `strumming`, `noodling`, `riff`, `exercise`. User can type a custom tag
-  - **Optional note field**: one-line text input
-  - **Save** button → uploads via API, updates metadata, returns to Home
-  - **Discard** button → deletes recording, returns to Home
-- Minimum recording length: 5 seconds (reject anything shorter)
+  - **Tags · optional**: chips for common tags — `chords`, `scales`, `song`, `fingerpicking`, `strumming`, `noodling`, `riff`, `exercise`, plus a custom tag field
+  - **Note · optional**: one-line text input
+  - **Save riff** (main action, pinned at the bottom) → queued on the phone, uploads in the background, returns to Home
+  - **Discard** (or ✕ / Android back) → asks "Discard this take?" first
 
 ### 3. Timeline Screen
 - Reverse-chronological list of all riffs
@@ -93,7 +93,7 @@ my-riff-journal/
 - Group by week with a subtle divider showing "Week of April 1, 2026"
 
 ### 4. Settings Screen
-- **Daily reminder time** — time picker, default 9:00 PM IST
+- **Daily reminder (smart)** — time picker, default 9:00 PM IST. Only fires on days you haven't recorded yet, and names the streak at stake ("Your 6-day streak ends at midnight"). Implemented as two weeks of one-off notifications planned by `app/src/utils/reminderPlan.ts` and rebuilt on launch, foreground, every save and every settings change
 - **Export all data** — downloads `metadata.json`
 - **API connection status** — green/red indicator showing if the API is reachable
 - **About** — version number, "Built with Claude Code"
@@ -116,6 +116,42 @@ my-riff-journal/
 - Streak resets to 1 if there's a gap of 1+ days
 - Longest streak is the all-time max, persisted in metadata
 - Streaks are computed from the riffs' IST dates whenever they are shown (API `GET /api/metadata` and the app), so a missed day shows immediately. The logic lives once, in `shared/streaks.ts`, imported by both the app (via `app/metro.config.js` watchFolders) and the API
+
+## State Machines (app and web)
+
+Every piece of UI with more than two states has one explicit, typed state machine instead of
+flags and refs. They are pure (no React Native imports), so they are unit-tested and easy to read.
+
+| Machine | File | States |
+| --- | --- | --- |
+| Record screen | `app/src/state/recordMachine.ts` | starting → recording → stopping → review → saving; idle (with a notice) after a failed or too-short take |
+| Riff playback (Timeline, Then vs now) | `app/src/state/playbackMachine.ts` | idle / loading / playing / failed, with a play queue and a `seq` that makes stale async results no-ops |
+| Upload status line | `app/src/state/uploadStatus.ts` | synced / offline / uploading / waiting / rejected (derived, never stored) |
+| Reminder + API status (Settings) | `app/src/state/reminderStatus.ts` | off / checking / on / blocked / unavailable; checking / connected / unreachable |
+| Web auth | `web/src/js/auth.js` (`body[data-auth]`) | checking → ready / locked / error; CSS shows the right screen |
+| Web playback | `web/src/js/player.js` (`button[data-state]`) | idle / loading / playing / failed |
+
+Rules: add a state or event to the reducer (and its test) before touching a screen. Reducers return
+the *same object* for events that don't apply; `useMachine` (`app/src/state/useMachine.ts`) reports
+that as `false`, which is how handlers guard against double taps (`if (!send({ type: 'STOP' })) return;`).
+The upload queue's persisted entries (`audioUploaded`, `lastError`) are deliberately unchanged.
+
+Screens get data through hooks: `useJournal()` (cached copy on the first frame, then the API, redraw on
+queue changes) and `useRiffPlayer()` (one player, lazy URL fetch, stops on blur).
+
+## Testing
+
+```bash
+node tests/run.mjs                      # unit tests: state machines, streak/IST helpers, calendar, then-vs-now, reminder plan
+cd app && npx tsc --noEmit -p .         # typecheck the app
+cd web && npm run build && node dev/server.mjs           # web listener on :8790 with fixture data (dev only)
+cd web && npm run build && node dev/layout-shift.mjs <label>   # layout-shift videos + report in web/out/
+```
+
+Worst-case data (break-ui): `shared/fixtures.ts` has demo / worst / empty / one / huge datasets shaped
+like `GET /api/metadata`. The web dev server serves them with a "Demo / Worst case / …" switch; debug
+builds of the app show a "Data: Live" pill at the top right that swaps the journal at
+`services/journal.ts`. Keep the worst case passing when changing any screen.
 
 ## Offline Behavior
 
@@ -180,9 +216,10 @@ A read-only web app for browsing and playing all riffs from any device. Hosted o
 ### Web App Pages
 
 #### `/` — Dashboard
-- Current streak, longest streak, total riffs recorded, total minutes
+- Current streak, today's status, best streak, total riffs, total time played
+- Practice calendar (16 weeks) and the Then vs now card (same logic as the app, bundled from `shared/`)
 - This week's riffs listed with inline play buttons
-- "Play this week's digest" button (if available)
+- "This week's digest" button (if available), below the list so it never pushes content
 - Simple, dark-themed, single column layout
 
 #### `/timeline` — All Riffs
@@ -240,9 +277,17 @@ riff-journal/
 │   ├── src/
 │   │   ├── constants/
 │   │   │   ├── config.ts
-│   │   │   └── theme.ts
+│   │   │   └── theme.ts        # colours, spacing, type, Motion tokens
 │   │   ├── components/
-│   │   │   └── ProgressRing.tsx
+│   │   │   ├── Button.tsx      # press feedback, ripple, fixed-size loading state
+│   │   │   ├── PracticeCalendar.tsx
+│   │   │   ├── ProgressRing.tsx
+│   │   │   └── ThenVsNow.tsx
+│   │   ├── dev/                # __DEV__ only: fixture data switch (break-ui)
+│   │   ├── hooks/
+│   │   │   ├── useJournal.ts
+│   │   │   └── useRiffPlayer.ts
+│   │   ├── state/              # pure state machines + useMachine (see "State Machines")
 │   │   ├── services/
 │   │   │   ├── api.ts          # All API calls (replaces direct S3)
 │   │   │   ├── audio.ts        # expo-audio recording options and audio modes
@@ -254,6 +299,8 @@ riff-journal/
 │   │       ├── dates.ts
 │   │       ├── env.ts
 │   │       ├── files.ts
+│   │       ├── format.ts       # counts, durations, plurals
+│   │       ├── reminderPlan.ts # smart reminder plan (pure)
 │   │       ├── riffLimits.ts
 │   │       └── streaks.ts      # re-exports shared/streaks.ts
 │   ├── app.json
@@ -272,6 +319,7 @@ riff-journal/
 │   │       ├── player.js
 │   │       ├── util.js
 │   │       └── api.js
+│   ├── dev/                    # dev only, never deployed: fixture server, layout-shift harness
 │   ├── functions/              # Cloudflare Pages Functions (API)
 │   │   └── api/
 │   │       ├── _shared.ts
@@ -284,7 +332,11 @@ riff-journal/
 │   ├── wrangler.toml
 │   └── package.json
 ├── shared/
-│   └── streaks.ts              # Streak rules used by both the app and the API
+│   ├── streaks.ts              # Streak rules + IST day helpers used by the app and the API
+│   ├── calendar.ts             # Practice calendar (app Home + web dashboard)
+│   ├── compare.ts              # Then vs now pairing (app Home + web dashboard)
+│   └── fixtures.ts             # Dev-only datasets (web dev server, app dev switch)
+├── tests/                      # node tests/run.mjs
 ├── CLAUDE.md
 ├── DEPLOY.md
 └── SETUP-INFRA.md
@@ -294,7 +346,7 @@ riff-journal/
 
 - iOS support (Android only for now)
 - Social sharing
-- Tuner / metronome
+- Tuner / metronome (candidate for a later version)
 - Audio effects or editing
 - Waveform analysis / pitch detection
 - Migration to DynamoDB (only if metadata.json exceeds practical size)
@@ -309,3 +361,7 @@ riff-journal/
 - Typography: clean sans-serif, large numbers for streak, small text for metadata
 - Web app should be mobile-responsive — you'll probably check it on your phone browser too
 - Audio player on web: use native `<audio>` element styled minimally, no heavy libraries
+- Text on the amber accent is near-black (`onAccent` / `--on-accent`): white on amber is 2.5:1
+- Motion: press feedback is scale 0.97 (Record button 0.95) on touch-down, 120 ms in / 180 ms out, strong ease-out `cubic-bezier(0.23, 1, 0.32, 1)` (`Motion` in `theme.ts`, `--ease-out` in CSS); none when the OS asks for reduced motion. Android buttons also ripple
+- Layout never moves on its own: reserve space for anything that appears later (upload line, notices, then-vs-now slot), tabular figures for changing numbers, buttons keep their size while loading or playing
+- Hover styles on web only inside `@media (hover: hover) and (pointer: fine)`

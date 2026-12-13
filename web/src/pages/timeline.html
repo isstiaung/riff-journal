@@ -2,113 +2,115 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a1a1a" />
+  <meta name="color-scheme" content="dark" />
   <title>Timeline — Riff Journal</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="stylesheet" href="/css/style.css" />
+  <link rel="modulepreload" href="/js/shared.js" />
 </head>
-<body>
-  <!-- Auth Gate -->
-  <div id="auth-gate">
+<body data-auth="checking">
+  <!-- Password screen: shown only when the API says we're signed out (body[data-auth=locked]) -->
+  <main id="auth-gate">
     <h1>Riff Journal</h1>
     <p>Enter password to continue</p>
     <form id="auth-form">
-      <input type="password" id="password-input" placeholder="Password" autocomplete="current-password" />
+      <input type="password" id="password-input" name="password" placeholder="Password" aria-label="Password"
+        autocomplete="current-password" enterkeyhint="go" autocapitalize="none" autocorrect="off" spellcheck="false" required />
       <button type="submit">Enter</button>
     </form>
-    <p id="auth-error"></p>
-  </div>
+    <p id="auth-error" role="alert"></p>
+  </main>
 
-  <!-- App -->
-  <div id="app">
-    <div class="page-title">Timeline</div>
+  <main id="app">
+    <p id="load-error" role="alert">Couldn't load your riffs right now. Refresh to try again.</p>
 
-    <!-- Tag Filter -->
-    <div class="filter-bar" id="filter-bar"></div>
+    <h1 class="page-title">Timeline</h1>
 
-    <!-- Riff List -->
-    <div id="riff-list">
-      <div class="loading">Loading...</div>
+    <!-- One scrolling row, so the list starts at the same place however many tags there are -->
+    <div class="filter-bar" id="filter-bar" role="radiogroup" aria-label="Filter by tag">
+      <button type="button" class="filter-chip active" role="radio" aria-checked="true" data-tag="all">all</button>
     </div>
 
-    <nav>
-      <a href="/"><span class="nav-icon">🎸</span>Home</a>
-      <a href="/timeline" class="active"><span class="nav-icon">📋</span>Timeline</a>
-      <a href="/digests"><span class="nav-icon">📀</span>Digests</a>
+    <div id="riff-list"><div class="loading">Loading…</div></div>
+
+    <nav aria-label="Pages">
+      <a href="/"><span class="nav-icon" aria-hidden="true">🎸</span>Home</a>
+      <a href="/timeline" class="active" aria-current="page"><span class="nav-icon" aria-hidden="true">📋</span>Timeline</a>
+      <a href="/digests"><span class="nav-icon" aria-hidden="true">📀</span>Digests</a>
     </nav>
-  </div>
+  </main>
 
   <script type="module">
     import { initAuth } from '/js/auth.js';
     import { getRiffUrl } from '/js/api.js';
-    import { playUrl, stopCurrent } from '/js/player.js';
-    import { allTags, escapeHtml, riffCardHtml } from '/js/util.js';
+    import { stopCurrent, wirePlayButtons } from '/js/player.js';
+    import { allTags, escapeHtml, parseDate, riffCardHtml } from '/js/util.js';
 
+    // Long timelines render in pages, so a four-year journal doesn't build 1,500 cards up front.
+    const PAGE_SIZE = 60;
     let allRiffs = [];
     let activeTag = 'all';
+    let shown = PAGE_SIZE;
+    const bar = document.getElementById('filter-bar');
+    const list = document.getElementById('riff-list');
+
+    wirePlayButtons(list, (button) => [() => getRiffUrl(button.dataset.filename)]);
+
+    bar.addEventListener('click', (e) => {
+      const chip = e.target.closest('.filter-chip');
+      if (!chip) return;
+      activeTag = chip.dataset.tag;
+      shown = PAGE_SIZE;
+      stopCurrent();
+      renderFilters();
+      renderRiffs();
+    });
+
+    list.addEventListener('click', (e) => {
+      if (!e.target.closest('#show-more')) return;
+      shown += PAGE_SIZE * 4;
+      renderRiffs();
+    });
 
     initAuth((data) => {
-      allRiffs = data.riffs || [];
+      allRiffs = Array.isArray(data.riffs) ? data.riffs : [];
       renderFilters();
       renderRiffs();
     });
 
     function renderFilters() {
-      const bar = document.getElementById('filter-bar');
-      const tags = ['all', ...allTags(allRiffs)];
-      bar.innerHTML = tags.map(tag =>
-        `<span class="filter-chip ${tag === activeTag ? 'active' : ''}" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</span>`
-      ).join('');
-
-      bar.querySelectorAll('.filter-chip').forEach(chip => {
-        chip.addEventListener('click', () => {
-          activeTag = chip.dataset.tag;
-          stopCurrent();
-          renderFilters();
-          renderRiffs();
-        });
-      });
+      bar.innerHTML = ['all', ...allTags(allRiffs)].map((tag) => {
+        const active = tag === activeTag;
+        return `<button type="button" class="filter-chip${active ? ' active' : ''}" role="radio" aria-checked="${active}" data-tag="${escapeHtml(tag)}" title="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`;
+      }).join('');
     }
 
     function renderRiffs() {
-      const filtered = activeTag === 'all'
-        ? allRiffs
-        : allRiffs.filter(r => (r.tags || []).includes(activeTag));
-
-      const container = document.getElementById('riff-list');
-
+      const filtered = activeTag === 'all' ? allRiffs : allRiffs.filter((r) => (r.tags || []).includes(activeTag));
       if (filtered.length === 0) {
-        container.innerHTML = '<div class="empty">No riffs found.</div>';
+        list.innerHTML = `<div class="empty">${activeTag === 'all' ? 'No riffs yet. Record one in the app.' : `No riffs tagged “${escapeHtml(activeTag)}” yet.`}</div>`;
         return;
       }
 
-      // Group by week (Monday start)
-      const groups = [];
-      for (const riff of filtered) {
-        const d = new Date(riff.recordedAt);
-        const weekStart = getWeekStart(d);
-        const key = weekStart.toISOString();
-        let group = groups.find(g => g.key === key);
-        if (!group) {
-          group = { key, weekStart, label: formatWeekLabel(weekStart), riffs: [] };
-          groups.push(group);
-        }
-        group.riffs.push(riff);
+      // Group by week (Monday start); undated riffs go last
+      const groups = new Map();
+      for (const riff of filtered.slice(0, shown)) {
+        const d = parseDate(riff.recordedAt);
+        const key = d ? getWeekStart(d).getTime() : 'unknown';
+        if (!groups.has(key)) groups.set(key, { label: d ? formatWeekLabel(getWeekStart(d)) : 'Unknown date', riffs: [] });
+        groups.get(key).riffs.push(riff);
       }
+      const ordered = [...groups.entries()].sort(([a], [b]) => (a === 'unknown' ? 1 : b === 'unknown' ? -1 : 0));
 
-      container.innerHTML = groups.map(g => `
-        <div class="week-group">
-          <div class="week-label">${escapeHtml(g.label)}</div>
+      const remaining = filtered.length - shown;
+      list.innerHTML = ordered.map(([, g]) => `
+        <section class="week-group">
+          <h2 class="week-label">${escapeHtml(g.label)}</h2>
           ${g.riffs.map(riffCardHtml).join('')}
-        </div>
-      `).join('');
-
-      container.querySelectorAll('.riff-play').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          const url = await getRiffUrl(btn.dataset.filename);
-          if (url) playUrl(url, btn);
-        });
-      });
+        </section>
+      `).join('') + (remaining > 0 ? `<button type="button" class="show-more" id="show-more">Show older riffs (${remaining.toLocaleString('en-IN')} more)</button>` : '');
     }
 
     function getWeekStart(date) {

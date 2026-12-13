@@ -2,120 +2,131 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a1a1a" />
+  <meta name="color-scheme" content="dark" />
   <title>Riff Journal</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="stylesheet" href="/css/style.css" />
+  <link rel="modulepreload" href="/js/shared.js" />
 </head>
-<body>
-  <!-- Auth Gate -->
-  <div id="auth-gate">
+<body data-auth="checking">
+  <!-- Password screen: shown only when the API says we're signed out (body[data-auth=locked]) -->
+  <main id="auth-gate">
     <h1>Riff Journal</h1>
     <p>Enter password to continue</p>
     <form id="auth-form">
-      <input type="password" id="password-input" placeholder="Password" autocomplete="current-password" />
+      <input type="password" id="password-input" name="password" placeholder="Password" aria-label="Password"
+        autocomplete="current-password" enterkeyhint="go" autocapitalize="none" autocorrect="off" spellcheck="false" required />
       <button type="submit">Enter</button>
     </form>
-    <p id="auth-error"></p>
-  </div>
+    <p id="auth-error" role="alert"></p>
+  </main>
 
-  <!-- App -->
-  <div id="app">
-    <!-- Streak -->
-    <div class="streak-card">
-      <div class="streak-emoji">🔥</div>
-      <div class="streak-count" id="streak-count">0</div>
+  <main id="app">
+    <p id="load-error" role="alert">Couldn't load your riffs right now. Refresh to try again.</p>
+
+    <!-- Streak first: the placeholders hold the final layout until data arrives -->
+    <section class="streak-card" aria-label="Current streak">
+      <div class="streak-emoji" aria-hidden="true">🔥</div>
+      <div class="streak-count" id="streak-count">–</div>
       <div class="streak-label">day streak</div>
-    </div>
+      <div class="today-status" id="today-status">&nbsp;</div>
+    </section>
 
-    <!-- Stats -->
     <div class="stats-row">
-      <div class="stat">
-        <div class="stat-value" id="longest-streak">0</div>
-        <div class="stat-label">longest streak</div>
-      </div>
-      <div class="stat">
-        <div class="stat-value" id="total-riffs">0</div>
-        <div class="stat-label">total riffs</div>
-      </div>
-      <div class="stat">
-        <div class="stat-value" id="total-minutes">0</div>
-        <div class="stat-label">minutes played</div>
-      </div>
+      <div class="stat"><div class="stat-value" id="longest-streak">–</div><div class="stat-label">best streak</div></div>
+      <div class="stat"><div class="stat-value" id="total-riffs">–</div><div class="stat-label">riffs</div></div>
+      <div class="stat"><div class="stat-value" id="total-time">–</div><div class="stat-label">played</div></div>
     </div>
 
-    <!-- This Week's Digest -->
-    <div class="digest-banner" id="digest-banner" style="display:none">
-      <button id="play-digest-btn" data-label="▶ Play this week's digest">▶ Play this week's digest</button>
-    </div>
+    <section class="calendar" id="calendar" aria-label="Practice calendar"></section>
 
-    <!-- This Week's Riffs -->
-    <div class="section-title">This week's riffs</div>
-    <div id="week-riffs">
-      <div class="loading">Loading...</div>
-    </div>
+    <!-- Always one card here (then vs now, or a hint), so nothing below moves when data lands -->
+    <section class="compare-card" id="compare" aria-label="Then vs now">
+      <div class="compare-title">Then vs now</div>
+      <div class="compare-sub">&nbsp;</div>
+    </section>
 
-    <!-- Nav -->
-    <nav>
-      <a href="/" class="active"><span class="nav-icon">🎸</span>Home</a>
-      <a href="/timeline"><span class="nav-icon">📋</span>Timeline</a>
-      <a href="/digests"><span class="nav-icon">📀</span>Digests</a>
+    <h2 class="section-title">This week's riffs</h2>
+    <div id="week-riffs"><div class="loading">Loading…</div></div>
+
+    <!-- Below the list on purpose: it only appears some weeks, and here it pushes nothing -->
+    <div class="digest-banner" id="digest-banner" hidden></div>
+
+    <nav aria-label="Pages">
+      <a href="/" class="active" aria-current="page"><span class="nav-icon" aria-hidden="true">🎸</span>Home</a>
+      <a href="/timeline"><span class="nav-icon" aria-hidden="true">📋</span>Timeline</a>
+      <a href="/digests"><span class="nav-icon" aria-hidden="true">📀</span>Digests</a>
     </nav>
-  </div>
+  </main>
 
   <script type="module">
     import { initAuth } from '/js/auth.js';
     import { getRiffUrl, getDigestUrl } from '/js/api.js';
-    import { playUrl } from '/js/player.js';
-    import { riffCardHtml } from '/js/util.js';
+    import { wirePlayButtons } from '/js/player.js';
+    import { buildCalendar, pickThenAndNow, toISTDay } from '/js/shared.js';
+    import { calendarHtml, escapeHtml, formatCount, formatDate, formatDuration, formatTotalTime, parseDate, playButtonHtml, plural, riffCardHtml } from '/js/util.js';
+
+    const WEEKS = 16;
+    const $ = (id) => document.getElementById(id);
+    let riffsById = new Map();
+
+    // Draw the empty grid straight away so the section has its final size before data arrives.
+    $('calendar').innerHTML = calendarHtml(buildCalendar([], { weeks: WEEKS }));
+
+    wirePlayButtons(document.getElementById('app'), (button) => {
+      if (button.dataset.digest) return [() => getDigestUrl(button.dataset.digest)];
+      const files = (button.dataset.filenames || button.dataset.filename).split(' ');
+      return files.map((f) => () => getRiffUrl(f));
+    });
+
+    function sideHtml(label, riff) {
+      const d = parseDate(riff.recordedAt);
+      const day = d && toISTDay(d) === toISTDay(new Date()) ? 'Today' : formatDate(riff.recordedAt, { month: 'short', day: 'numeric' });
+      const meta = `${day} · ${formatDuration(riff.durationSeconds)}`;
+      return playButtonHtml({ className: 'compare-side', label, sublabel: meta, accessibleName: `Play ${label.toLowerCase()}: ${meta}`, attrs: `data-filename="${escapeHtml(riff.filename)}"` });
+    }
 
     initAuth((data) => {
       const streaks = data.streaks || {};
-      const riffs = data.riffs || [];
-      const digests = data.digests || [];
+      const riffs = Array.isArray(data.riffs) ? data.riffs : [];
+      const digests = Array.isArray(data.digests) ? data.digests : [];
 
       // Streak (computed live by the API from the riffs)
-      document.getElementById('streak-count').textContent = streaks.currentStreak || 0;
-      document.getElementById('longest-streak').textContent = streaks.longestStreak || 0;
-      document.getElementById('total-riffs').textContent = riffs.length;
+      $('streak-count').textContent = formatCount(streaks.currentStreak);
+      const recordedToday = streaks.lastRecordedDate === toISTDay(new Date());
+      $('today-status').textContent = recordedToday ? '✓ Recorded today' : 'No riff yet today';
+      $('today-status').classList.toggle('done', recordedToday);
+      $('longest-streak').textContent = formatCount(streaks.longestStreak);
+      $('total-riffs').textContent = formatCount(riffs.length);
+      $('total-time').textContent = formatTotalTime(riffs.reduce((s, r) => s + (Number(r.durationSeconds) || 0), 0));
 
-      // Total minutes
-      const totalSec = riffs.reduce((s, r) => s + (r.durationSeconds || 0), 0);
-      document.getElementById('total-minutes').textContent = Math.round(totalSec / 60);
+      $('calendar').innerHTML = calendarHtml(buildCalendar(riffs, { weeks: WEEKS }));
 
-      // This week's riffs
-      const now = new Date();
-      const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-      const weekRiffs = riffs.filter(r => new Date(r.recordedAt) >= weekAgo);
+      const pair = pickThenAndNow(riffs);
+      $('compare').innerHTML = pair
+        ? `<div class="compare-title">Then vs now</div>
+           <div class="compare-sub">Hear ${plural(pair.daysApart, 'day', 'days')} of practice</div>
+           <div class="compare-sides">${sideHtml('Then', pair.then)}${sideHtml('Now', pair.now)}</div>
+           ${playButtonHtml({ className: 'compare-both', label: 'Play then → now', accessibleName: 'Play then, then now', attrs: `data-filenames="${escapeHtml(pair.then.filename)} ${escapeHtml(pair.now.filename)}"` })}`
+        : `<div class="compare-title">Then vs now</div>
+           <div class="compare-sub">${riffs.length ? 'Keep recording. After a week you can play your first riff next to your latest.' : 'Record your first riff in the app to start your journal.'}</div>`;
 
-      const container = document.getElementById('week-riffs');
-      if (weekRiffs.length === 0) {
-        container.innerHTML = '<div class="empty">No riffs this week yet.</div>';
-      } else {
-        container.innerHTML = weekRiffs.map(riffCardHtml).join('');
+      // Riffs from the last 7 days
+      const weekAgo = Date.now() - 7 * 86_400_000;
+      const weekRiffs = riffs.filter((r) => (parseDate(r.recordedAt)?.getTime() ?? 0) >= weekAgo);
+      $('week-riffs').innerHTML = weekRiffs.length
+        ? weekRiffs.map(riffCardHtml).join('')
+        : '<div class="empty">No riffs this week yet.</div>';
 
-        container.querySelectorAll('.riff-play').forEach(btn => {
-          btn.addEventListener('click', async () => {
-            const url = await getRiffUrl(btn.dataset.filename);
-            if (url) playUrl(url, btn);
-          });
-        });
-      }
-
-      // Latest digest
-      if (digests.length > 0) {
-        const latest = digests[digests.length - 1];
-        const latestDate = new Date(latest.createdAt || latest.weekOf);
-        // Show if digest is from this week
-        if (latestDate >= weekAgo) {
-          const banner = document.getElementById('digest-banner');
-          banner.style.display = 'block';
-          document.getElementById('play-digest-btn').addEventListener('click', async () => {
-            const filename = latest.s3Key.replace('digests/', '');
-            const url = await getDigestUrl(filename);
-            if (url) playUrl(url, document.getElementById('play-digest-btn'));
-          });
-        }
+      // Latest digest, if it's from this week
+      const latest = digests[digests.length - 1];
+      const latestDate = latest && parseDate(latest.createdAt || latest.weekOf);
+      if (latestDate && latestDate.getTime() >= weekAgo) {
+        const filename = String(latest.s3Key || '').replace('digests/', '');
+        $('digest-banner').innerHTML = playButtonHtml({ className: 'btn-play', label: "This week's digest", accessibleName: "Play this week's digest", attrs: `data-digest="${escapeHtml(filename)}"` });
+        $('digest-banner').hidden = false;
       }
     });
   </script>

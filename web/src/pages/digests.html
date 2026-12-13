@@ -2,95 +2,98 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a1a1a" />
+  <meta name="color-scheme" content="dark" />
   <title>Digests — Riff Journal</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="stylesheet" href="/css/style.css" />
+  <link rel="modulepreload" href="/js/shared.js" />
 </head>
-<body>
-  <!-- Auth Gate -->
-  <div id="auth-gate">
+<body data-auth="checking">
+  <!-- Password screen: shown only when the API says we're signed out (body[data-auth=locked]) -->
+  <main id="auth-gate">
     <h1>Riff Journal</h1>
     <p>Enter password to continue</p>
     <form id="auth-form">
-      <input type="password" id="password-input" placeholder="Password" autocomplete="current-password" />
+      <input type="password" id="password-input" name="password" placeholder="Password" aria-label="Password"
+        autocomplete="current-password" enterkeyhint="go" autocapitalize="none" autocorrect="off" spellcheck="false" required />
       <button type="submit">Enter</button>
     </form>
-    <p id="auth-error"></p>
-  </div>
+    <p id="auth-error" role="alert"></p>
+  </main>
 
-  <!-- App -->
-  <div id="app">
-    <div class="page-title">Weekly Digests</div>
+  <main id="app">
+    <p id="load-error" role="alert">Couldn't load your riffs right now. Refresh to try again.</p>
 
-    <div id="digest-list">
-      <div class="loading">Loading...</div>
-    </div>
+    <h1 class="page-title">Weekly Digests</h1>
 
-    <nav>
-      <a href="/"><span class="nav-icon">🎸</span>Home</a>
-      <a href="/timeline"><span class="nav-icon">📋</span>Timeline</a>
-      <a href="/digests" class="active"><span class="nav-icon">📀</span>Digests</a>
+    <div id="digest-list"><div class="loading">Loading…</div></div>
+
+    <nav aria-label="Pages">
+      <a href="/"><span class="nav-icon" aria-hidden="true">🎸</span>Home</a>
+      <a href="/timeline"><span class="nav-icon" aria-hidden="true">📋</span>Timeline</a>
+      <a href="/digests" class="active" aria-current="page"><span class="nav-icon" aria-hidden="true">📀</span>Digests</a>
     </nav>
-  </div>
+  </main>
 
   <script type="module">
     import { initAuth } from '/js/auth.js';
     import { getDigestUrl } from '/js/api.js';
-    import { playUrl } from '/js/player.js';
-    import { escapeHtml } from '/js/util.js';
+    import { wirePlayButtons } from '/js/player.js';
+    import { escapeHtml, formatTotalTime, parseDate, playButtonHtml, plural } from '/js/util.js';
+
+    const container = document.getElementById('digest-list');
+    wirePlayButtons(container, (button) => [() => getDigestUrl(button.dataset.filename)]);
+
+    container.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.btn-download');
+      if (!btn) return;
+      btn.disabled = true;
+      try {
+        const url = await getDigestUrl(btn.dataset.filename);
+        if (url) {
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = btn.dataset.filename;
+          a.click();
+        }
+      } catch {
+        btn.textContent = "Couldn't download";
+      } finally {
+        btn.disabled = false;
+      }
+    });
 
     initAuth((data) => {
-      const digests = (data.digests || []).slice().reverse();
-      const container = document.getElementById('digest-list');
+      const digests = (Array.isArray(data.digests) ? data.digests : []).slice().reverse();
 
       if (digests.length === 0) {
-        container.innerHTML = '<div class="empty">No digests yet. They\'re generated every Sunday.</div>';
+        container.innerHTML = '<div class="empty">No digests yet. They’re made every Sunday from that week’s riffs.</div>';
         return;
       }
 
-      container.innerHTML = digests.map(d => {
-        const totalMin = ((Number(d.totalDurationSeconds) || 0) / 60).toFixed(1);
-        const weekStart = getWeekStart(new Date(d.weekOf));
-        const weekEnd = new Date(weekStart);
-        weekEnd.setDate(weekEnd.getDate() + 6);
-        const dateRange = `${formatShort(weekStart)} — ${formatShort(weekEnd)}`;
-        const filename = escapeHtml(String(d.s3Key || '').replace('digests/', ''));
-
+      container.innerHTML = digests.map((d) => {
+        const start = parseDate(d.weekOf);
+        let title = 'Unknown week';
+        if (start) {
+          const weekStart = getWeekStart(start);
+          const weekEnd = new Date(weekStart);
+          weekEnd.setDate(weekEnd.getDate() + 6);
+          title = `${formatShort(weekStart)} – ${formatShort(weekEnd)}`;
+        }
+        const filename = String(d.s3Key || '').replace('digests/', '');
         return `
-          <div class="digest-card">
-            <div class="digest-header">
-              <span class="digest-title">${escapeHtml(dateRange)}</span>
-            </div>
-            <div class="digest-stats">
-              ${Number(d.riffCount) || 0} riffs &middot; ${totalMin} min
-            </div>
+          <article class="digest-card">
+            <h2 class="digest-title">${escapeHtml(title)}</h2>
+            <div class="digest-stats">${plural(d.riffCount, 'riff', 'riffs')} · ${formatTotalTime(d.totalDurationSeconds)}</div>
             <div class="digest-actions">
-              <button class="btn-play" data-filename="${filename}" data-label="▶ Play">▶ Play</button>
-              <button class="btn-download" data-filename="${filename}">⬇ Download</button>
+              ${playButtonHtml({ className: 'btn-play', label: 'Play', accessibleName: `Play digest for ${title}`, attrs: `data-filename="${escapeHtml(filename)}"` })}
+              <button type="button" class="btn-download" data-filename="${escapeHtml(filename)}">Download</button>
             </div>
-          </div>
+          </article>
         `;
       }).join('');
-
-      container.querySelectorAll('.btn-play').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          const url = await getDigestUrl(btn.dataset.filename);
-          if (url) playUrl(url, btn);
-        });
-      });
-
-      container.querySelectorAll('.btn-download').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          const url = await getDigestUrl(btn.dataset.filename);
-          if (url) {
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = btn.dataset.filename;
-            a.click();
-          }
-        });
-      });
     });
 
     function getWeekStart(date) {

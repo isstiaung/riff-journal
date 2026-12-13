@@ -1,35 +1,25 @@
 const API_BASE = '/api';
 
-export async function fetchMetadata() {
-  const res = await fetch(`${API_BASE}/metadata`, { credentials: 'include' });
-  if (res.status === 401) {
-    showAuthGate();
-    return null;
-  }
+/** The API answered 401: the visitor needs to enter the password. */
+export class AuthRequiredError extends Error {}
+
+async function getJson(path) {
+  const res = await fetch(`${API_BASE}${path}`, { credentials: 'include' });
+  if (res.status === 401) throw new AuthRequiredError('Password required');
   if (!res.ok) throw new Error(`API error: ${res.status}`);
   return res.json();
 }
 
+export function fetchMetadata() {
+  return getJson('/metadata');
+}
+
 export async function getRiffUrl(filename) {
-  const res = await fetch(`${API_BASE}/riff/${encodeURIComponent(filename)}`, { credentials: 'include' });
-  if (res.status === 401) {
-    showAuthGate();
-    return null;
-  }
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
-  const data = await res.json();
-  return data.url;
+  return (await getJson(`/riff/${encodeURIComponent(filename)}`)).url;
 }
 
 export async function getDigestUrl(filename) {
-  const res = await fetch(`${API_BASE}/digest/${encodeURIComponent(filename)}`, { credentials: 'include' });
-  if (res.status === 401) {
-    showAuthGate();
-    return null;
-  }
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
-  const data = await res.json();
-  return data.url;
+  return (await getJson(`/digest/${encodeURIComponent(filename)}`)).url;
 }
 
 export async function authenticate(password) {
@@ -40,9 +30,4 @@ export async function authenticate(password) {
     body: JSON.stringify({ password }),
   });
   return res.ok;
-}
-
-function showAuthGate() {
-  document.getElementById('auth-gate').style.display = 'flex';
-  document.getElementById('app').style.display = 'none';
 }

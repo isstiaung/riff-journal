@@ -1,55 +1,56 @@
-import { authenticate, fetchMetadata } from './api.js';
+import { authenticate, fetchMetadata, AuthRequiredError } from './api.js';
 
-function showLoadError(app) {
-  app.style.display = 'block';
-  const target = app.querySelector('.loading') || app;
-  target.outerHTML = '<div class="empty">Couldn\'t load your riffs right now. Refresh to try again.</div>';
+// The page's auth state lives on <body data-auth>, and CSS shows the right screen for it:
+//
+//   checking ──metadata loaded──▶ ready
+//      │  └────401────▶ locked ──right password──▶ checking …
+//      └──other error──▶ error
+//
+// Pages start in `checking` with the app's layout and placeholders visible, so a signed-in visit
+// (nearly all of them) never flashes the password screen.
+
+export function setAuthState(state) {
+  document.body.dataset.auth = state;
 }
 
-export async function initAuth(onReady) {
-  const gate = document.getElementById('auth-gate');
-  const app = document.getElementById('app');
+async function load(onReady) {
+  setAuthState('checking');
+  try {
+    const data = await fetchMetadata();
+    setAuthState('ready');
+    onReady(data);
+  } catch (err) {
+    if (err instanceof AuthRequiredError) {
+      setAuthState('locked');
+      document.getElementById('password-input').focus();
+    } else {
+      setAuthState('error');
+    }
+  }
+}
+
+export function initAuth(onReady) {
   const form = document.getElementById('auth-form');
   const errorEl = document.getElementById('auth-error');
+  const submit = form.querySelector('button[type="submit"]');
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    errorEl.style.display = 'none';
-    const password = document.getElementById('password-input').value;
-
+    errorEl.textContent = '';
+    submit.disabled = true;
     try {
-      const ok = await authenticate(password);
+      const ok = await authenticate(document.getElementById('password-input').value);
       if (!ok) {
         errorEl.textContent = 'Wrong password. Try again.';
-        errorEl.style.display = 'block';
         return;
       }
-      gate.style.display = 'none';
-      app.style.display = 'block';
-      const data = await fetchMetadata();
-      if (data) onReady(data);
+      await load(onReady);
     } catch {
-      gate.style.display = 'none';
-      showLoadError(app);
+      errorEl.textContent = "Couldn't reach the server. Try again.";
+    } finally {
+      submit.disabled = false;
     }
   });
 
-  // Try fetching metadata to see if already authed
-  try {
-    const data = await fetchMetadata();
-    if (data) {
-      gate.style.display = 'none';
-      app.style.display = 'block';
-      onReady(data);
-      return;
-    }
-  } catch {
-    gate.style.display = 'none';
-    showLoadError(app);
-    return;
-  }
-
-  // Show auth gate
-  gate.style.display = 'flex';
-  app.style.display = 'none';
+  return load(onReady);
 }

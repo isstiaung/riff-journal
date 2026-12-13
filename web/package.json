@@ -12,6 +12,8 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20241218.0",
+    "esbuild": "^0.17.19",
+    "playwright-core": "^1.66.0",
     "wrangler": "^3.99.0"
   }
 }
