@@ -104,7 +104,8 @@ export default function HomeScreen() {
             pair={pair}
             statusOf={player.statusOf}
             onPlay={player.toggle}
-            onPlayBoth={() => player.playInOrder([pair.then, pair.now])}
+            bothActive={player.groupActive('pair')}
+            onPlayBoth={() => player.playInOrder([pair.then, pair.now], 'pair')}
           />
         ) : journal && journal.riffs.length > 0 ? (
           <View style={styles.hintCard}>

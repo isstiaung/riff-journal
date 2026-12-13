@@ -8,6 +8,7 @@ import { fileExists } from '../utils/files';
 import { useMachine } from '../state/useMachine';
 import {
   initialPlaybackState,
+  isGroupActive,
   playbackOf,
   playbackReducer,
   type PlaybackEvent,
@@ -93,22 +94,18 @@ export function useRiffPlayer(localUris: Record<string, string> = {}) {
     [send, stateRef]
   );
 
-  /** Plays several riffs back to back (Then vs now). Tapping again while they play stops them. */
+  /** Plays several riffs back to back as `group` (Then vs now). Tapping again while that run plays stops it. */
   const playInOrder = useCallback(
-    (riffs: Riff[]) => {
-      const s = stateRef.current;
-      const ids = riffs.map((r) => r.id);
-      if ((s.kind === 'playing' || s.kind === 'loading') && ids.includes(s.item.id) && s.queue.length + 1 <= ids.length) {
-        send({ type: 'STOP' });
-      } else {
-        send({ type: 'PLAY', items: riffs });
-      }
+    (riffs: Riff[], group: string) => {
+      if (isGroupActive(stateRef.current, group)) send({ type: 'STOP' });
+      else send({ type: 'PLAY', items: riffs, group });
     },
     [send, stateRef]
   );
 
   const stop = useCallback(() => send({ type: 'STOP' }), [send]);
   const statusOf = useCallback((id: string): RiffPlayback => playbackOf(state, id), [state]);
+  const groupActive = useCallback((group: string) => isGroupActive(state, group), [state]);
 
-  return { state, toggle, playInOrder, stop, statusOf };
+  return { state, toggle, playInOrder, stop, statusOf, groupActive };
 }

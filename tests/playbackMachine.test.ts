@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { playbackReducer, initialPlaybackState, playbackOf, type PlaybackState } from '../app/src/state/playbackMachine';
+import { playbackReducer, initialPlaybackState, playbackOf, isGroupActive, type PlaybackState } from '../app/src/state/playbackMachine';
 
 type R = { id: string };
 const a = { id: 'a' }, b = { id: 'b' };
@@ -45,4 +45,16 @@ test('a failed load shows on that riff only and clears on the next play', () => 
 test('STOP from idle is a no-op', () => {
   assert.equal(playbackReducer(start, { type: 'STOP' }), start);
   assert.equal(playbackReducer(start, { type: 'PLAY', items: [] }), start);
+});
+
+test('a group stays active across the queue, and a single play is not part of it', () => {
+  let s: PlaybackState<R> = playbackReducer(start, { type: 'PLAY', items: [a] });
+  assert.equal(isGroupActive(s, 'pair'), false);
+  s = playbackReducer(s, { type: 'PLAY', items: [a, b], group: 'pair' });
+  s = playbackReducer(s, { type: 'LOADED', seq: s.seq });
+  s = playbackReducer(s, { type: 'FINISHED', seq: s.seq });
+  assert.equal(isGroupActive(s, 'pair'), true); // now loading b, still the pair
+  s = playbackReducer(s, { type: 'LOADED', seq: s.seq });
+  s = playbackReducer(s, { type: 'FINISHED', seq: s.seq });
+  assert.equal(isGroupActive(s, 'pair'), false);
 });

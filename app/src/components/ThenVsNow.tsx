@@ -13,6 +13,8 @@ interface Props {
   pair: ThenAndNow<Riff>;
   statusOf: (id: string) => RiffPlayback;
   onPlay: (riff: Riff) => void;
+  /** True while the then → now run is playing */
+  bothActive: boolean;
   onPlayBoth: () => void;
 }
 
@@ -51,10 +53,9 @@ function Side({ label, riff, status, onPress }: { label: string; riff: Riff; sta
 }
 
 /** Your newest riff next to one from about a month earlier. */
-export default function ThenVsNow({ pair, statusOf, onPlay, onPlayBoth }: Props) {
+export default function ThenVsNow({ pair, statusOf, onPlay, bothActive, onPlayBoth }: Props) {
   const thenStatus = statusOf(pair.then.id);
   const nowStatus = statusOf(pair.now.id);
-  const both = thenStatus !== 'idle' && thenStatus !== 'failed' && nowStatus !== 'idle' && nowStatus !== 'failed';
   const failed = thenStatus === 'failed' || nowStatus === 'failed';
 
   return (
@@ -65,7 +66,7 @@ export default function ThenVsNow({ pair, statusOf, onPlay, onPlayBoth }: Props)
         <Side label="Then" riff={pair.then} status={thenStatus} onPress={() => onPlay(pair.then)} />
         <Side label="Now" riff={pair.now} status={nowStatus} onPress={() => onPlay(pair.now)} />
       </View>
-      <Button label={both ? 'Stop' : 'Play then → now'} onPress={onPlayBoth} variant="secondary" />
+      <Button label={bothActive ? 'Stop' : 'Play then → now'} onPress={onPlayBoth} variant="secondary" />
       <Text style={[styles.error, !failed && styles.invisible]}>Couldn’t play that riff. Check your connection.</Text>
     </View>
   );
