@@ -393,7 +393,7 @@ and **Atkinson Hyperlegible Next** for everything you read. Use `Type`/`Fonts` f
 `fontWeight` (on Android a custom family is chosen per weight). Hairline dividers instead of cards, sentence
 case, no all-caps labels, no "·"-joined meta strings, Ionicons as the only icon set. Home has one main action
 (Practice) pinned with a smaller Record beside it; the practice screen is read from a metre away (huge tempo,
-four inlay dots for the beat, full-width Start/Stop). The web listener still uses the earlier look.
+four inlay dots for the beat, full-width Start/Stop). The web listener uses the same system: fonts self-hosted from `@fontsource` (copied in `build.js`), preloaded with `font-display: optional` so text never swaps and moves.
 
 
 - Both Android app and web app share the same dark theme — dark background, muted accent color (amber or warm orange works well for a music app)

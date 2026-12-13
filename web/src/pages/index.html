@@ -3,10 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#1a1a1a" />
+  <meta name="theme-color" content="#17120f" />
   <meta name="color-scheme" content="dark" />
   <title>Riff Journal</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="preload" href="/fonts/big-shoulders-display-800.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/big-shoulders-display-700.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/atkinson-400.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/atkinson-700.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/css/style.css" />
   <link rel="modulepreload" href="/js/shared.js" />
 </head>
@@ -14,7 +18,7 @@
   <!-- Password screen: shown only when the API says we're signed out (body[data-auth=locked]) -->
   <main id="auth-gate">
     <h1>Riff Journal</h1>
-    <p>Enter password to continue</p>
+    <p>Enter the password to listen.</p>
     <form id="auth-form">
       <input type="password" id="password-input" name="password" placeholder="Password" aria-label="Password"
         autocomplete="current-password" enterkeyhint="go" autocapitalize="none" autocorrect="off" spellcheck="false" required />
@@ -27,37 +31,43 @@
     <p id="load-error" role="alert">Couldn't load your riffs right now. Refresh to try again.</p>
 
     <!-- Streak first: the placeholders hold the final layout until data arrives -->
-    <section class="streak-card" aria-label="Current streak">
-      <div class="streak-emoji" aria-hidden="true">🔥</div>
+    <section class="streak" id="streak" aria-label="Current streak">
+      <div class="streak-head">
+      <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
       <div class="streak-count" id="streak-count">–</div>
-      <div class="streak-label">day streak</div>
-      <div class="today-status" id="today-status">&nbsp;</div>
+      </div>
+      <div class="streak-text">
+        <div class="streak-label" id="streak-label">days in a row</div>
+        <div class="streak-best" id="streak-best">&nbsp;</div>
+      </div>
     </section>
+    <p class="today-status" id="today-status">&nbsp;</p>
 
-    <div class="stats-row">
-      <div class="stat"><div class="stat-value" id="longest-streak">–</div><div class="stat-label">best streak</div></div>
-      <div class="stat"><div class="stat-value" id="total-riffs">–</div><div class="stat-label">riffs</div></div>
-      <div class="stat"><div class="stat-value" id="total-time">–</div><div class="stat-label">played</div></div>
-    </div>
+    <hr class="rule" />
 
-    <!-- Always one card here (then vs now, or a hint), so nothing below moves when data lands -->
-    <section class="compare-card" id="compare" aria-label="Then vs now">
-      <div class="compare-title">Then vs now</div>
+    <!-- Always one block here (then and now, or a hint), so nothing below moves when data lands -->
+    <section class="compare-card" id="compare" aria-label="Then and now">
+      <div class="compare-title">Then and now</div>
       <div class="compare-sub">&nbsp;</div>
     </section>
 
-    <section class="calendar" id="calendar" aria-label="Practice calendar"></section>
+    <hr class="rule" />
 
-    <h2 class="section-title">This week's riffs</h2>
+    <section class="calendar" id="calendar" aria-label="Practice calendar"></section>
+    <p class="totals" id="totals">&nbsp;</p>
+
+    <hr class="rule" />
+
+    <h2 class="section-title">This week</h2>
     <div id="week-riffs"><div class="loading">Loading…</div></div>
 
     <!-- Below the list on purpose: it only appears some weeks, and here it pushes nothing -->
     <div class="digest-banner" id="digest-banner" hidden></div>
 
     <nav aria-label="Pages">
-      <a href="/" class="active" aria-current="page"><span class="nav-icon" aria-hidden="true">🎸</span>Home</a>
-      <a href="/timeline"><span class="nav-icon" aria-hidden="true">📋</span>Timeline</a>
-      <a href="/digests"><span class="nav-icon" aria-hidden="true">📀</span>Digests</a>
+      <a href="/" class="active" aria-current="page"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Home</a>
+      <a href="/timeline"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1" fill="currentColor"/><circle cx="3.5" cy="12" r="1" fill="currentColor"/><circle cx="3.5" cy="18" r="1" fill="currentColor"/></svg>Timeline</a>
+      <a href="/digests"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>Digests</a>
     </nav>
   </main>
 
@@ -84,7 +94,7 @@
     function sideHtml(label, riff) {
       const d = parseDate(riff.recordedAt);
       const day = d && toISTDay(d) === toISTDay(new Date()) ? 'Today' : formatDate(riff.recordedAt, { month: 'short', day: 'numeric' });
-      const meta = `${day} · ${formatDuration(riff.durationSeconds)}`;
+      const meta = `${day}, ${formatDuration(riff.durationSeconds)}`;
       return playButtonHtml({ className: 'compare-side', label, sublabel: meta, accessibleName: `Play ${label.toLowerCase()}: ${meta}`, attrs: `data-filename="${escapeHtml(riff.filename)}"` });
     }
 
@@ -94,31 +104,35 @@
       const digests = Array.isArray(data.digests) ? data.digests : [];
 
       // Streak (computed live by the API from the riffs)
-      $('streak-count').textContent = formatCount(streaks.currentStreak);
+      const current = Number(streaks.currentStreak) || 0;
+      const longest = Number(streaks.longestStreak) || 0;
+      $('streak').classList.toggle('alive', current > 0);
+      $('streak-count').textContent = formatCount(current);
+      $('streak-label').textContent = current === 0 ? 'Start a streak today' : current === 1 ? 'day in a row' : 'days in a row';
+      $('streak-best').textContent = longest > 0 ? `Best ${plural(longest, 'day', 'days')}` : '\u00a0';
       const recordedToday = streaks.lastRecordedDate === toISTDay(new Date());
-      $('today-status').textContent = recordedToday ? '✓ Recorded today' : 'No riff yet today';
+      $('today-status').textContent = recordedToday ? 'Played today' : 'Not played yet today';
       $('today-status').classList.toggle('done', recordedToday);
-      $('longest-streak').textContent = formatCount(streaks.longestStreak);
-      $('total-riffs').textContent = formatCount(riffs.length);
-      $('total-time').textContent = formatTotalTime(riffs.reduce((s, r) => s + (Number(r.durationSeconds) || 0), 0));
+      const total = riffs.reduce((s, r) => s + (Number(r.durationSeconds) || 0), 0);
+      $('totals').textContent = `${formatCount(riffs.length)} ${riffs.length === 1 ? 'riff' : 'riffs'}, ${formatTotalTime(total)} of playing in all`;
 
       $('calendar').innerHTML = calendarHtml(buildCalendar(riffs, { weeks: WEEKS }));
 
       const pair = pickThenAndNow(riffs);
       $('compare').innerHTML = pair
-        ? `<div class="compare-title">Then vs now</div>
-           <div class="compare-sub">Hear ${plural(pair.daysApart, 'day', 'days')} of practice</div>
+        ? `<div class="compare-title">Then and now</div>
+           <div class="compare-sub">${plural(pair.daysApart, 'day', 'days')} apart. Hear what changed.</div>
            <div class="compare-sides">${sideHtml('Then', pair.then)}${sideHtml('Now', pair.now)}</div>
-           ${playButtonHtml({ className: 'compare-both', label: 'Play then → now', accessibleName: 'Play then, then now', attrs: `data-filenames="${escapeHtml(pair.then.filename)} ${escapeHtml(pair.now.filename)}"` })}`
-        : `<div class="compare-title">Then vs now</div>
-           <div class="compare-sub">${riffs.length ? 'Keep recording. After a week you can play your first riff next to your latest.' : 'Record your first riff in the app to start your journal.'}</div>`;
+           ${playButtonHtml({ className: 'compare-both', label: 'Play both in order', accessibleName: 'Play then, then now', attrs: `data-filenames="${escapeHtml(pair.then.filename)} ${escapeHtml(pair.now.filename)}"` })}`
+        : `<div class="compare-title">Then and now</div>
+           <div class="compare-sub">${riffs.length ? 'After a week of recording, your first riff plays here next to your latest.' : 'Record your first riff in the app to start your journal.'}</div>`;
 
       // Riffs from the last 7 days
       const weekAgo = Date.now() - 7 * 86_400_000;
       const weekRiffs = riffs.filter((r) => (parseDate(r.recordedAt)?.getTime() ?? 0) >= weekAgo);
       $('week-riffs').innerHTML = weekRiffs.length
         ? weekRiffs.map(riffCardHtml).join('')
-        : '<div class="empty">No riffs this week yet.</div>';
+        : '<div class="empty">Nothing recorded this week yet.</div>';
 
       // Latest digest, if it's from this week
       const latest = digests[digests.length - 1];

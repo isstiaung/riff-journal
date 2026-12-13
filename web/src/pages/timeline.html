@@ -3,10 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#1a1a1a" />
+  <meta name="theme-color" content="#17120f" />
   <meta name="color-scheme" content="dark" />
   <title>Timeline — Riff Journal</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="preload" href="/fonts/big-shoulders-display-800.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/big-shoulders-display-700.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/atkinson-400.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/atkinson-700.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/css/style.css" />
   <link rel="modulepreload" href="/js/shared.js" />
 </head>
@@ -14,7 +18,7 @@
   <!-- Password screen: shown only when the API says we're signed out (body[data-auth=locked]) -->
   <main id="auth-gate">
     <h1>Riff Journal</h1>
-    <p>Enter password to continue</p>
+    <p>Enter the password to listen.</p>
     <form id="auth-form">
       <input type="password" id="password-input" name="password" placeholder="Password" aria-label="Password"
         autocomplete="current-password" enterkeyhint="go" autocapitalize="none" autocorrect="off" spellcheck="false" required />
@@ -36,9 +40,9 @@
     <div id="riff-list"><div class="loading">Loading…</div></div>
 
     <nav aria-label="Pages">
-      <a href="/"><span class="nav-icon" aria-hidden="true">🎸</span>Home</a>
-      <a href="/timeline" class="active" aria-current="page"><span class="nav-icon" aria-hidden="true">📋</span>Timeline</a>
-      <a href="/digests"><span class="nav-icon" aria-hidden="true">📀</span>Digests</a>
+      <a href="/"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Home</a>
+      <a href="/timeline" class="active" aria-current="page"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1" fill="currentColor"/><circle cx="3.5" cy="12" r="1" fill="currentColor"/><circle cx="3.5" cy="18" r="1" fill="currentColor"/></svg>Timeline</a>
+      <a href="/digests"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>Digests</a>
     </nav>
   </main>
 

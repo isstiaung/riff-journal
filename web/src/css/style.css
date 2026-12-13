@@ -1,24 +1,62 @@
+/* Riff Journal listener. Same visual system as the app ("rosewood and pearl", see CLAUDE.md):
+   warm fretboard dark, pearl text, amber only for the thing to do. Big Shoulders Display for numbers
+   and titles, Atkinson Hyperlegible Next for reading. Hairlines instead of cards, sentence case. */
+
+/* font-display: optional + preload (in each page head): the font is used if it arrives within
+   ~100 ms, otherwise the fallback stays for this visit. Either way text never swaps and moves. */
+@font-face {
+  font-family: 'Big Shoulders Display';
+  src: url('/fonts/big-shoulders-display-800.woff2') format('woff2');
+  font-weight: 800;
+  font-display: optional;
+}
+@font-face {
+  font-family: 'Big Shoulders Display';
+  src: url('/fonts/big-shoulders-display-700.woff2') format('woff2');
+  font-weight: 700;
+  font-display: optional;
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  src: url('/fonts/atkinson-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: optional;
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  src: url('/fonts/atkinson-400-italic.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: optional;
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  src: url('/fonts/atkinson-700.woff2') format('woff2');
+  font-weight: 700;
+  font-display: optional;
+}
+
 :root {
-  --bg: #1a1a1a;
-  --surface: #2a2a2a;
-  --surface-light: #3a3a3a;
-  --accent: #e8912d;
-  --accent-dim: #b8711f;
-  --on-accent: #1a1a1a; /* white on this amber is 2.5:1; near-black is 7:1 */
-  --text: #f0f0f0;
-  --text-secondary: #a0a0a0;
-  --text-muted: #8a8a8a; /* #707070 was 3.4:1 on the background; this is 5:1 */
-  --success: #4caf50;
-  --error: #ef5350;
-  --streak-fire: #ff6b35;
-  --border: #333333;
-  --cal-0: #2a2a2a;
+  --bg: #17120f; /* rosewood */
+  --surface: #231c17; /* ebony */
+  --surface-light: #3a2f27;
+  --line: #3a2f27;
+  --accent: #e8912d; /* amber */
+  --accent-dim: #9a5f1f;
+  --on-accent: #1a120b; /* white on this amber is 2.5:1; this is 8:1 */
+  --text: #f2eadc; /* pearl */
+  --text-secondary: #b3a595;
+  --text-muted: #8f8274; /* 4.6:1 on the background */
+  --success: #8dbf6a;
+  --error: #ef6a55;
+  --cal-0: #2b231d;
   --cal-1: #6b4417;
   --cal-2: #b8711f;
   --cal-3: #e8912d;
-  --radius: 12px;
-  --radius-sm: 8px;
+  --radius: 14px;
   --nav-height: 64px;
+  --display: 'Big Shoulders Display', 'Arial Narrow', sans-serif-condensed, Impact, sans-serif;
+  --body: 'Atkinson Hyperlegible Next', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --press: 120ms var(--ease-out);
 }
@@ -38,7 +76,8 @@ html {
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--body);
+  font-size: 17px;
   background: var(--bg);
   color: var(--text);
   min-height: 100svh;
@@ -72,6 +111,12 @@ button {
   outline-offset: 2px;
 }
 
+.icon {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+
 /* ---------- Auth state (body[data-auth], see js/auth.js) ---------- */
 
 #auth-gate,
@@ -102,17 +147,21 @@ body[data-auth='error'] #app > :not(#load-error, nav) {
 
 #auth-gate {
   flex-direction: column;
-  align-items: center;
   justify-content: center;
   min-height: 100svh;
+  max-width: 420px;
+  margin: 0 auto;
   padding: 24px;
   padding-top: max(24px, env(safe-area-inset-top));
 }
 
 #auth-gate h1 {
-  font-size: 24px;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 56px;
+  line-height: 1;
   color: var(--accent);
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 
 #auth-gate p {
@@ -122,20 +171,21 @@ body[data-auth='error'] #app > :not(#load-error, nav) {
 
 #auth-gate form {
   display: flex;
-  gap: 12px;
+  gap: 8px;
   width: 100%;
-  max-width: 360px;
 }
 
 #auth-gate input {
   flex: 1;
   min-width: 0;
-  padding: 12px 16px;
+  min-height: 52px;
+  padding: 0 16px;
   border-radius: var(--radius);
-  border: 1px solid var(--border);
+  border: 2px solid transparent;
   background: var(--surface);
   color: var(--text);
-  font-size: 16px; /* under 16px, iOS zooms the page on focus */
+  font: inherit;
+  font-size: 17px; /* at least 16px, or iOS zooms the page on focus */
   outline: none;
   transition: border-color 150ms ease;
 }
@@ -145,13 +195,13 @@ body[data-auth='error'] #app > :not(#load-error, nav) {
 }
 
 #auth-gate button {
-  padding: 12px 24px;
+  min-height: 52px;
+  padding: 0 24px;
   border-radius: var(--radius);
   border: none;
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 700;
-  font-size: 16px;
   cursor: pointer;
   transition: transform var(--press), background-color 150ms ease;
 }
@@ -164,8 +214,8 @@ body[data-auth='error'] #app > :not(#load-error, nav) {
 #auth-error {
   color: var(--error);
   margin-top: 12px;
-  font-size: 14px;
-  min-height: 21px;
+  font-size: 15px;
+  min-height: 23px;
 }
 
 /* ---------- App shell ---------- */
@@ -173,14 +223,13 @@ body[data-auth='error'] #app > :not(#load-error, nav) {
 #app {
   max-width: 640px;
   margin: 0 auto;
-  padding: 16px;
-  padding-top: max(16px, env(safe-area-inset-top));
-  padding-bottom: calc(var(--nav-height) + 24px + env(safe-area-inset-bottom, 0px));
+  padding: 24px 20px;
+  padding-top: max(24px, env(safe-area-inset-top));
+  padding-bottom: calc(var(--nav-height) + 32px + env(safe-area-inset-bottom, 0px));
 }
 
 #load-error {
-  text-align: center;
-  padding: 48px 16px;
+  padding: 48px 0;
   color: var(--text-secondary);
 }
 
@@ -189,8 +238,8 @@ nav {
   bottom: 0;
   left: 0;
   right: 0;
-  background: var(--surface);
-  border-top: 1px solid var(--border);
+  background: var(--bg);
+  border-top: 1px solid var(--line);
   display: flex;
   justify-content: center;
   z-index: 100;
@@ -201,11 +250,14 @@ nav a {
   flex: 1;
   max-width: 200px;
   min-height: var(--nav-height);
-  text-align: center;
-  padding: 10px 0 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   transition: color 150ms ease;
 }
 
@@ -213,114 +265,111 @@ nav a.active {
   color: var(--accent);
 }
 
-nav a .nav-icon {
-  display: block;
-  font-size: 20px;
-  line-height: 28px;
-}
-
 .page-title {
-  font-size: 24px;
+  font-family: var(--display);
   font-weight: 700;
+  font-size: 40px;
+  line-height: 1.05;
   margin-bottom: 16px;
-  padding-top: 8px;
 }
 
 .section-title,
 .week-label {
-  font-size: 13px;
+  font-family: var(--display);
   font-weight: 700;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  margin-bottom: 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
+  font-size: 26px;
+  line-height: 1.1;
+  margin-bottom: 4px;
 }
 
-.section-label {
-  font-size: 13px;
-  font-weight: 700;
+.week-label {
   color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 1px;
+  margin-bottom: 0;
+  padding-bottom: 4px;
 }
 
-/* ---------- Streak and stats ---------- */
-
-.streak-card {
-  text-align: center;
-  padding: 24px 16px 8px;
-  margin-bottom: 16px;
+.section-sub {
+  font-size: 15px;
+  color: var(--text-secondary);
+  margin-bottom: 12px;
 }
 
-.streak-emoji {
-  font-size: 40px;
-  line-height: 1.2;
+.rule {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 28px 0;
+}
+
+/* ---------- Streak ---------- */
+
+.streak-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.streak .icon {
+  width: clamp(28px, 11vw, 44px);
+  height: clamp(28px, 11vw, 44px);
+  color: var(--surface-light);
+}
+
+.streak.alive .icon {
+  color: var(--accent);
 }
 
 .streak-count {
-  font-size: clamp(48px, 16vw, 64px);
+  font-family: var(--display);
   font-weight: 800;
-  color: var(--streak-fire);
-  line-height: 1.1;
+  font-size: clamp(44px, 20vw, 80px); /* 1,284 still fits at 200% zoom on a phone */
+  line-height: 0.9;
+  color: var(--accent);
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  min-width: 0.6em;
+}
+
+.streak-text {
+  /* Under the number, not beside it: its position never depends on how wide the number is */
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  align-items: baseline;
 }
 
 .streak-label {
-  font-size: 16px;
+  font-weight: 700;
+}
+
+.streak-best,
+.today-status {
+  font-size: 15px;
   color: var(--text-secondary);
-  margin-top: 4px;
 }
 
 .today-status {
-  display: inline-block;
-  margin-top: 12px;
-  padding: 6px 16px;
-  border-radius: var(--radius);
-  background: var(--surface);
-  border: 1px solid transparent;
-  color: var(--text-secondary);
-  font-size: 15px;
-  min-width: 11em; /* as wide as "✓ Recorded today", so the placeholder doesn't change width */
+  margin-top: 2px;
+  min-height: 23px; /* reserved: filled by script */
 }
 
 .today-status.done {
-  border-color: var(--success);
-  color: var(--text);
+  color: var(--success);
 }
 
-.stats-row {
-  display: grid;
-  /* Three across normally; at high zoom they stack rather than cut a number short */
-  grid-template-columns: repeat(auto-fit, minmax(6.5em, 1fr));
-  gap: 8px;
-  margin-bottom: 24px;
-}
-
-.stat {
-  text-align: center;
-  min-width: 0;
-}
-
-.stat-value {
-  font-size: clamp(20px, 6vw, 28px);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.stat-label {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-top: 2px;
+.totals {
+  font-size: 15px;
+  color: var(--text-secondary);
+  margin-top: 8px;
+  min-height: 23px;
 }
 
 /* ---------- Practice calendar ---------- */
 
 .calendar {
-  margin-bottom: 24px;
-  min-height: 150px; /* header + 7 rows; filled by script, so reserve it before the script runs */
+  display: flex;
+  flex-direction: column;
+  min-height: 163px; /* header + 7 rows; filled by script, so reserve it before the script runs */
 }
 
 .cal-header {
@@ -328,18 +377,17 @@ nav a .nav-icon {
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+.cal-header .section-title {
+  margin-bottom: 0;
 }
 
 .cal-summary {
-  font-size: 13px;
-  color: var(--text-muted);
+  font-size: 15px;
+  color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
-}
-
-.calendar {
-  display: flex;
-  flex-direction: column;
 }
 
 /* Centred when it fits; when it doesn't (narrow screen, high zoom) the oldest weeks are clipped
@@ -355,9 +403,6 @@ nav a .nav-icon {
 
 .cal-col {
   flex: none;
-}
-
-.cal-col {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -377,28 +422,27 @@ nav a .nav-icon {
 .cal-cell.level-future { background: transparent; }
 .cal-cell.today { box-shadow: inset 0 0 0 2px var(--text); }
 
-/* ---------- Then vs now ---------- */
+/* ---------- Then and now ---------- */
 
 .compare-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 16px;
-  margin-bottom: 32px;
   display: grid;
   gap: 8px;
-  min-height: 201px; /* the full card's measured height, so the placeholder and the hint never let it grow */
+  min-height: 200px; /* the full section's measured height, so the placeholder and the hint never let it grow */
   align-content: start;
 }
 
 .compare-title {
+  font-family: var(--display);
   font-weight: 700;
+  font-size: 26px;
+  line-height: 1.1;
 }
 
 .compare-sub {
-  font-size: 14px;
+  font-size: 15px;
   color: var(--text-secondary);
-  margin-top: -6px;
+  margin-top: -4px;
+  margin-bottom: 4px;
 }
 
 .compare-sides {
@@ -412,12 +456,12 @@ nav a .nav-icon {
 [data-play] {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   cursor: pointer;
   border: 1px solid var(--accent);
   background: none;
   color: var(--accent);
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
   transition: transform var(--press), background-color 150ms ease, color 150ms ease;
 }
@@ -431,13 +475,14 @@ nav a .nav-icon {
 .play-label-stack {
   display: grid;
   text-align: left;
-  line-height: 1.25;
+  line-height: 1.2;
+  min-width: 0;
 }
 
 .play-sublabel {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 400;
-  opacity: 0.8;
+  opacity: 0.85;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -447,6 +492,7 @@ nav a .nav-icon {
   flex: none;
   width: 12px;
   height: 12px;
+  color: var(--accent);
 }
 
 /* idle and failed: a play triangle */
@@ -482,16 +528,27 @@ nav a .nav-icon {
   color: var(--on-accent);
 }
 
+[data-state='playing'] .play-icon,
+[data-state='loading'] .play-icon {
+  color: inherit;
+}
+
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
 
+/* Duration pill on each riff: the number in the display face, like the app */
 .riff-play {
-  min-height: 36px;
-  padding: 6px 14px;
+  min-height: 40px;
+  padding: 0 14px;
   border-radius: 20px;
-  font-size: 13px;
   flex: none;
+}
+
+.riff-play .play-label {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 22px;
 }
 
 /* A bigger hit area than the visible pill, without changing the layout */
@@ -510,72 +567,54 @@ nav a .nav-icon {
 .compare-side,
 .compare-both {
   min-height: 52px;
-  padding: 0 12px;
+  padding: 0 16px;
   border-radius: var(--radius);
-  font-size: 14px;
   justify-content: center;
   min-width: 0;
 }
 
 .compare-side {
+  min-height: 72px;
   justify-content: flex-start;
   border-color: transparent;
-  background: var(--surface-light);
+  background: var(--surface);
   color: var(--text);
 }
 
-.compare-side .play-label-stack {
-  display: grid;
-  text-align: left;
-  line-height: 1.25;
+.compare-side .play-label {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 24px;
 }
 
-.play-sublabel {
-  font-size: 12px;
+.compare-side .play-sublabel {
+  font-family: var(--body);
+  font-size: 13px;
   font-weight: 400;
-  opacity: 0.8;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.play-icon {
+.compare-both {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.compare-both .play-icon {
   color: var(--accent);
-}
-
-.compare-side[data-state='playing'],
-.compare-side[data-state='loading'] {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.compare-side[data-state='playing'] .play-icon,
-.compare-side[data-state='loading'] .play-label-stack {
-  display: grid;
-  text-align: left;
-  line-height: 1.25;
-}
-
-.play-sublabel {
-  font-size: 12px;
-  font-weight: 400;
-  opacity: 0.8;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.play-icon {
-  color: inherit;
 }
 
 .btn-play {
   max-width: 100%;
-  min-height: 44px;
-  padding: 0 18px;
-  border-radius: var(--radius-sm);
+  min-height: 52px;
+  padding: 0 20px;
+  border-radius: var(--radius);
   background: var(--accent);
   color: var(--on-accent);
   border-color: var(--accent);
-  font-size: 15px;
+}
+
+.btn-play .play-icon {
+  color: inherit;
 }
 
 .btn-play[data-state='playing'],
@@ -584,14 +623,11 @@ nav a .nav-icon {
   border-color: var(--accent-dim);
 }
 
-/* ---------- Riff cards ---------- */
+/* ---------- Riffs: rows with hairlines, not cards ---------- */
 
 .riff-card {
-  background: var(--surface);
-  border-radius: var(--radius);
-  padding: 14px;
-  margin-bottom: 10px;
-  border: 1px solid var(--border);
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
 }
 
 .riff-header {
@@ -602,8 +638,7 @@ nav a .nav-icon {
 }
 
 .riff-date {
-  font-size: 14px;
-  font-weight: 500;
+  font-weight: 700;
   min-width: 0;
 }
 
@@ -617,8 +652,8 @@ nav a .nav-icon {
 .tag {
   padding: 2px 10px;
   border-radius: 10px;
-  background: var(--surface-light);
-  font-size: 12px;
+  background: var(--surface);
+  font-size: 13px;
   color: var(--text-secondary);
   max-width: 100%;
   overflow: hidden;
@@ -627,23 +662,22 @@ nav a .nav-icon {
 }
 
 .riff-practice {
-  margin: 6px 0 0;
-  font-size: 0.875rem;
-  font-weight: 600;
+  margin-top: 4px;
+  font-size: 15px;
+  font-weight: 700;
   color: var(--accent);
-  font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .riff-note {
-  font-size: 13px;
+  font-size: 15px;
   color: var(--text-secondary);
   font-style: italic;
   margin-top: 8px;
   white-space: pre-line; /* notes may contain a line break */
-  overflow-wrap: anywhere; /* long URLs wrap instead of pushing the card wide */
+  overflow-wrap: anywhere; /* long URLs wrap instead of pushing the row wide */
   display: -webkit-box;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
@@ -658,9 +692,9 @@ nav a .nav-icon {
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
-  margin: 0 -16px 20px;
-  padding: 6px 16px;
-  min-height: 48px;
+  margin: 0 -20px 12px;
+  padding: 6px 20px;
+  min-height: 52px;
 }
 
 .filter-bar::-webkit-scrollbar {
@@ -673,41 +707,42 @@ nav a .nav-icon {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 6px 14px;
+  min-height: 40px;
+  padding: 0 16px;
   border-radius: 20px;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: none;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 15px;
   cursor: pointer;
-  transition: transform var(--press), background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  transition: transform var(--press), background-color 150ms ease, color 150ms ease;
 }
 
 .filter-chip.active {
-  background: var(--accent-dim);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
 }
 
 .week-group {
-  margin-bottom: 28px;
+  /* Spacing only between groups: a top margin on the first one would collapse through #riff-list
+     and move the whole list down when the data arrives. */
 }
 
-.week-label {
-  font-size: 13px;
-  margin-bottom: 10px;
-  padding-bottom: 6px;
+.week-group + .week-group {
+  margin-top: 28px;
 }
 
 .show-more {
   display: block;
   width: 100%;
-  min-height: 48px;
+  min-height: 52px;
+  margin-top: 24px;
   border-radius: var(--radius);
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   background: var(--surface);
   color: var(--accent);
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   transition: transform var(--press), background-color 150ms ease;
 }
@@ -715,21 +750,20 @@ nav a .nav-icon {
 /* ---------- Digests ---------- */
 
 .digest-card {
-  background: var(--surface);
-  border-radius: var(--radius);
-  padding: 16px;
-  margin-bottom: 12px;
-  border: 1px solid var(--border);
+  padding: 20px 0;
+  border-bottom: 1px solid var(--line);
 }
 
 .digest-title {
-  font-size: 16px;
-  font-weight: 600;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 24px;
+  line-height: 1.1;
   margin-bottom: 4px;
 }
 
 .digest-stats {
-  font-size: 13px;
+  font-size: 15px;
   color: var(--text-secondary);
   margin-bottom: 12px;
   font-variant-numeric: tabular-nums;
@@ -742,31 +776,27 @@ nav a .nav-icon {
 }
 
 .btn-download {
-  min-height: 44px;
-  padding: 0 18px;
-  border-radius: var(--radius-sm);
-  font-size: 15px;
-  font-weight: 600;
+  min-height: 52px;
+  padding: 0 20px;
+  border-radius: var(--radius);
+  font-weight: 700;
   cursor: pointer;
-  background: var(--surface-light);
+  background: var(--surface);
   color: var(--accent);
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   transition: transform var(--press), background-color 150ms ease;
 }
 
 .digest-banner {
-  margin-top: 24px;
-  text-align: center;
+  margin-top: 28px;
 }
 
 /* ---------- Loading / empty ---------- */
 
 .loading,
 .empty {
-  text-align: center;
-  padding: 48px 16px;
+  padding: 32px 0;
   color: var(--text-muted);
-  font-size: 16px;
 }
 
 /* ---------- Press and hover ---------- */
@@ -784,11 +814,12 @@ nav a:active {
   nav a.active:hover { color: var(--accent); }
   .riff-play[data-state='idle']:hover,
   .riff-play[data-state='failed']:hover { background: rgba(232, 145, 45, 0.12); }
-  .filter-chip:not(.active):hover { border-color: var(--text-muted); color: var(--text); }
-  .compare-side[data-state='idle']:hover { background: #444; }
+  .filter-chip:not(.active):hover { color: var(--text); background: var(--surface-light); }
+  .compare-side[data-state='idle']:hover,
+  .compare-both[data-state='idle']:hover { background: var(--surface-light); }
   .btn-play[data-state='idle']:hover { background: var(--accent-dim); border-color: var(--accent-dim); }
   .btn-download:hover,
-  .show-more:hover { background: var(--border); }
+  .show-more:hover { background: var(--surface-light); }
 }
 
 @media (prefers-reduced-motion: reduce) {

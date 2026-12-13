@@ -107,7 +107,7 @@ export function calendarHtml(calendar) {
     .join('');
   return `
     <div class="cal-header">
-      <span class="section-label">Last ${calendar.weeks.length} weeks</span>
+      <h2 class="section-title">Last ${calendar.weeks.length} weeks</h2>
       <span class="cal-summary">${formatCount(calendar.activeDays)} of ${formatCount(calendar.elapsedDays)} days</span>
     </div>
     <div class="cal-grid" role="img" aria-label="Practice calendar: recorded on ${calendar.activeDays} of the last ${calendar.elapsedDays} days">${columns}</div>

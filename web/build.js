@@ -34,6 +34,19 @@ if (fs.existsSync(pagesDir)) {
   fs.rmdirSync(pagesDir);
 }
 
+// Fonts, self-hosted from @fontsource (latin only, 12-15 KB each): the app's two faces.
+const FONTS = {
+  'big-shoulders-display-800.woff2': '@fontsource/big-shoulders-display/files/big-shoulders-display-latin-800-normal.woff2',
+  'big-shoulders-display-700.woff2': '@fontsource/big-shoulders-display/files/big-shoulders-display-latin-700-normal.woff2',
+  'atkinson-400.woff2': '@fontsource/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-400-normal.woff2',
+  'atkinson-400-italic.woff2': '@fontsource/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-400-italic.woff2',
+  'atkinson-700.woff2': '@fontsource/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-700-normal.woff2',
+};
+fs.mkdirSync(path.join(distDir, 'fonts'), { recursive: true });
+for (const [name, from] of Object.entries(FONTS)) {
+  fs.copyFileSync(require.resolve(from), path.join(distDir, 'fonts', name));
+}
+
 // The streak, calendar and then-vs-now logic lives once in ../shared (TypeScript). Bundle it into
 // one ES module the pages import as /js/shared.js.
 require('esbuild').buildSync({
