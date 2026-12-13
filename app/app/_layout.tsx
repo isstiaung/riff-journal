@@ -5,7 +5,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Colors } from '../src/constants/theme';
 import { syncPendingUploads } from '../src/services/offlineQueue';
-import { ensureReminderScheduled } from '../src/services/notifications';
+import { refreshReminders } from '../src/services/notifications';
 
 function syncQuietly() {
   syncPendingUploads().catch(() => undefined);
@@ -16,12 +16,12 @@ export default function RootLayout() {
     // Upload anything recorded offline: on launch, when the app returns to the foreground,
     // and as soon as the connection comes back.
     syncQuietly();
-    ensureReminderScheduled();
+    refreshReminders();
 
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         syncQuietly();
-        ensureReminderScheduled();
+        refreshReminders();
       }
     });
 

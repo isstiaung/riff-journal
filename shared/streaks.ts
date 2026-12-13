@@ -61,3 +61,18 @@ export function computeStreaks(
     lastRecordedDate,
   };
 }
+
+/** The IST day `n` days after `day` (n may be negative). */
+export function addDays(day: string, n: number): string {
+  return new Date((dayNumber(day) + n) * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Whole days from IST day `a` to IST day `b`. */
+export function daysBetween(a: string, b: string): number {
+  return dayNumber(b) - dayNumber(a);
+}
+
+/** The instant at which the IST wall clock shows hour:minute on IST day `day`. */
+export function istDateTime(day: string, hour: number, minute: number): Date {
+  return new Date(dayNumber(day) * 86_400_000 + (hour * 60 + minute) * 60_000 - IST_OFFSET_MS);
+}

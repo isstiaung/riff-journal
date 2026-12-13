@@ -37,7 +37,8 @@ export async function loadJournal({ network = true }: { network?: boolean } = {}
     metadata = (await getCachedServerMetadata()) ?? emptyMetadata();
   }
 
-  const pending = await getPendingUploads();
+  // A broken queue must not blank the screens: show the server copy without it.
+  const pending = await getPendingUploads().catch(() => []);
   const onServer = new Set(metadata.riffs.map((r) => r.id));
   const pendingLocalUris: Record<string, string> = {};
   const queuedOnly: Riff[] = [];

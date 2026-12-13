@@ -1,167 +1,149 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Pressable,
-  ActivityIndicator,
-  Alert,
-} from 'react-native';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useMemo } from 'react';
+import { View, Text, StyleSheet, Pressable, Alert, ScrollView } from 'react-native';
+import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
+import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Colors, FontSize, Spacing } from '../../src/constants/theme';
-import { loadJournal, Journal } from '../../src/services/journal';
-import { isSyncing, subscribeToQueue, syncPendingUploads } from '../../src/services/offlineQueue';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, Easing } from 'react-native-reanimated';
+import { Colors, FontSize, Motion, Spacing } from '../../src/constants/theme';
+import { useJournal } from '../../src/hooks/useJournal';
+import { useRiffPlayer } from '../../src/hooks/useRiffPlayer';
+import { syncPendingUploads } from '../../src/services/offlineQueue';
+import { describeUploadStatus, type UploadStatus } from '../../src/state/uploadStatus';
 import { hasRecordedToday } from '../../src/utils/streaks';
+import { formatCount, formatTotalTime } from '../../src/utils/format';
+import { pickThenAndNow } from '../../../shared/compare';
+import PracticeCalendar from '../../src/components/PracticeCalendar';
+import ThenVsNow from '../../src/components/ThenVsNow';
 
-function riffCount(n: number): string {
-  return n === 1 ? '1 riff' : `${n} riffs`;
+const SCREEN_PADDING = Spacing.lg;
+
+function retryUploads(status: UploadStatus) {
+  if (status.kind === 'rejected') {
+    Alert.alert("Couldn't upload", status.reason, [
+      { text: 'Close', style: 'cancel' },
+      { text: 'Retry', onPress: () => syncPendingUploads().catch(() => undefined) },
+    ]);
+    return;
+  }
+  syncPendingUploads().catch(() => undefined);
+}
+
+function RecordButton({ onPress }: { onPress: () => void }) {
+  const reduceMotion = useReducedMotion();
+  const scale = useSharedValue(1);
+  const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const ease = Easing.bezier(...Motion.easeOut);
+  return (
+    <Animated.View style={[styles.recordButton, style]}>
+      <Pressable
+        onPress={onPress}
+        onPressIn={() => {
+          // Feels like a physical button: haptic and press on touch-down, not on release.
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+          if (!reduceMotion) scale.value = withTiming(0.95, { duration: Motion.pressMs, easing: ease });
+        }}
+        onPressOut={() => (scale.value = withTiming(1, { duration: Motion.releaseMs, easing: ease }))}
+        android_ripple={{ color: Colors.ripple, borderless: false }}
+        style={styles.recordPressable}
+        accessibilityRole="button"
+        accessibilityLabel="Record a riff"
+        accessibilityHint="Starts recording straight away, up to 30 seconds"
+      >
+        <Ionicons name="mic" size={44} color={Colors.onAccent} />
+        <Text style={styles.recordButtonText}>RECORD</Text>
+      </Pressable>
+    </Animated.View>
+  );
 }
 
 export default function HomeScreen() {
   const router = useRouter();
-  const [journal, setJournal] = useState<Journal | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [syncing, setSyncing] = useState(isSyncing());
-  const redrawTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const refresh = useCallback(async (network: boolean): Promise<Journal | null> => {
-    try {
-      const data = await loadJournal({ network });
-      setJournal(data);
-      return data;
-    } catch {
-      return null;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  // Redraw whenever the upload queue changes, whichever part of the app ran the sync.
-  // Uses the cached server copy, so this never hits the network.
-  useEffect(() => {
-    const unsubscribe = subscribeToQueue(() => {
-      setSyncing(isSyncing());
-      if (redrawTimer.current) clearTimeout(redrawTimer.current);
-      redrawTimer.current = setTimeout(() => refresh(false), 150);
-    });
-    return () => {
-      unsubscribe();
-      if (redrawTimer.current) clearTimeout(redrawTimer.current);
-    };
-  }, [refresh]);
-
-  useFocusEffect(
-    useCallback(() => {
-      refresh(true).then((data) => {
-        if (data && data.pendingCount > 0) syncPendingUploads().catch(() => undefined);
-      });
-    }, [refresh])
-  );
-
-  const handleRecord = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    router.push('/record');
-  };
-
-  const handlePendingPress = () => {
-    if (journal?.pendingError) {
-      Alert.alert("Couldn't upload", journal.pendingError, [
-        { text: 'Close', style: 'cancel' },
-        { text: 'Retry', onPress: () => syncPendingUploads().catch(() => undefined) },
-      ]);
-      return;
-    }
-    syncPendingUploads().catch(() => undefined);
-  };
-
-  if (loading) {
-    return (
-      <SafeAreaView style={styles.container}>
-        <ActivityIndicator size="large" color={Colors.accent} />
-      </SafeAreaView>
-    );
-  }
+  const view = useJournal({ syncOnFocus: true });
+  const journal = view.status === 'ready' ? view.journal : null;
+  const player = useRiffPlayer(journal?.pendingLocalUris);
+  const pair = useMemo(() => (journal ? pickThenAndNow(journal.riffs) : null), [journal]);
 
   const streaks = journal?.streaks;
   const recordedToday = streaks ? hasRecordedToday(streaks) : false;
-  const totalRiffs = journal?.riffs.length ?? 0;
-  const pendingCount = journal?.pendingCount ?? 0;
-
-  let pendingText = '';
-  if (syncing) pendingText = `Uploading ${riffCount(pendingCount)}…`;
-  else if (journal?.pendingError) pendingText = `${riffCount(pendingCount)} couldn't upload · Tap for details`;
-  else pendingText = `${riffCount(pendingCount)} waiting to upload · Tap to retry`;
+  const totalSeconds = useMemo(() => (journal?.riffs ?? []).reduce((s, r) => s + (Number(r.durationSeconds) || 0), 0), [journal]);
+  const upload: UploadStatus = view.status === 'ready' ? view.upload : { kind: 'synced' };
+  const uploadText = describeUploadStatus(upload);
+  const uploadTappable = upload.kind === 'waiting' || upload.kind === 'rejected';
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.title}>Riff Journal</Text>
-      </View>
 
-      {/* Streak Display */}
-      <View style={styles.streakContainer}>
-        <Text style={styles.streakEmoji}>🔥</Text>
-        <Text style={styles.streakCount}>{streaks?.currentStreak ?? 0}</Text>
-        <Text style={styles.streakLabel}>day streak</Text>
-      </View>
-
-      <View style={styles.statsRow}>
-        <View style={styles.stat}>
-          <Text style={styles.statValue}>{streaks?.longestStreak ?? 0}</Text>
-          <Text style={styles.statLabel}>longest streak</Text>
-        </View>
-        <View style={styles.stat}>
-          <Text style={styles.statValue}>{totalRiffs}</Text>
-          <Text style={styles.statLabel}>total riffs</Text>
-        </View>
-      </View>
-
-      {/* Today Status */}
-      <View style={styles.todayStatus}>
-        <Text style={styles.todayText}>
-          {recordedToday ? '✓ Recorded today' : 'No riff yet today'}
-        </Text>
-      </View>
-
-      {/* Upload queue / offline status */}
-      {pendingCount > 0 && (
-        <Pressable
-          style={[styles.pendingBanner, journal?.pendingError && !syncing ? styles.pendingBannerError : null]}
-          onPress={handlePendingPress}
-          disabled={syncing}
-        >
-          {syncing ? (
-            <ActivityIndicator size="small" color={Colors.accent} />
-          ) : (
-            <Text style={styles.pendingIcon}>{journal?.pendingError ? '⚠️' : '⏳'}</Text>
-          )}
-          <Text style={[styles.pendingText, journal?.pendingError && !syncing ? styles.pendingTextError : null]}>
-            {pendingText}
+        {/* Streak: the first thing you see. Placeholder dashes until the cached journal loads (one frame). */}
+        <View style={styles.streakContainer} accessible accessibilityLabel={`${streaks?.currentStreak ?? 0} day streak`}>
+          <Text style={styles.streakEmoji}>🔥</Text>
+          <Text style={styles.streakCount} numberOfLines={1} adjustsFontSizeToFit>
+            {streaks ? formatCount(streaks.currentStreak) : '–'}
           </Text>
-        </Pressable>
-      )}
-      {journal?.offline && pendingCount === 0 && (
-        <Text style={styles.offlineText}>Offline · showing your last synced data</Text>
-      )}
+          <Text style={styles.streakLabel}>day streak</Text>
+        </View>
 
-      {/* Record Button */}
-      <View style={styles.recordButtonContainer}>
-        <Pressable
-          style={({ pressed }) => [
-            styles.recordButton,
-            pressed && styles.recordButtonPressed,
-          ]}
-          onPress={handleRecord}
-        >
-          <View style={styles.recordButtonInner}>
-            <Text style={styles.recordButtonIcon}>🎤</Text>
-            <Text style={styles.recordButtonText}>RECORD</Text>
+        <View style={[styles.todayStatus, recordedToday && styles.todayStatusDone]}>
+          <Text style={[styles.todayText, recordedToday && styles.todayTextDone]}>
+            {recordedToday ? '✓ Recorded today' : 'No riff yet today'}
+          </Text>
+        </View>
+
+        <View style={styles.statsRow}>
+          <Stat value={streaks ? formatCount(streaks.longestStreak) : '–'} label="best streak" />
+          <Stat value={journal ? formatCount(journal.riffs.length) : '–'} label="riffs" />
+          <Stat value={journal ? formatTotalTime(totalSeconds) : '–'} label="played" />
+        </View>
+
+        <PracticeCalendar riffs={journal?.riffs ?? []} horizontalInset={SCREEN_PADDING * 2} />
+
+        {pair ? (
+          <ThenVsNow
+            pair={pair}
+            statusOf={player.statusOf}
+            onPlay={player.toggle}
+            onPlayBoth={() => player.playInOrder([pair.then, pair.now])}
+          />
+        ) : journal && journal.riffs.length > 0 ? (
+          <View style={styles.hintCard}>
+            <Text style={styles.hintTitle}>Then vs now</Text>
+            <Text style={styles.hintText}>Keep recording. After a week you can play your first riff next to your latest.</Text>
           </View>
+        ) : null}
+      </ScrollView>
+
+      <View style={styles.footer}>
+        <RecordButton onPress={() => router.push('/record')} />
+        {/* Fixed-height slot, so upload progress never moves the Record button. */}
+        <Pressable
+          style={styles.uploadSlot}
+          onPress={() => retryUploads(upload)}
+          disabled={!uploadTappable}
+          accessibilityRole={uploadTappable ? 'button' : 'text'}
+          accessibilityLiveRegion="polite"
+        >
+          <Text
+            style={[styles.uploadText, upload.kind === 'rejected' && styles.uploadTextError, upload.kind === 'offline' && styles.uploadTextMuted]}
+            numberOfLines={1}
+          >
+            {uploadText}
+          </Text>
         </Pressable>
       </View>
     </SafeAreaView>
+  );
+}
+
+function Stat({ value, label }: { value: string; label: string }) {
+  return (
+    <View style={styles.stat}>
+      <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
   );
 }
 
@@ -169,130 +151,141 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
-    alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
   },
-  header: {
-    marginTop: Spacing.lg,
-    marginBottom: Spacing.md,
+  content: {
+    alignItems: 'center',
+    paddingHorizontal: SCREEN_PADDING,
+    paddingBottom: Spacing.lg,
+    gap: Spacing.lg,
   },
   title: {
-    fontSize: FontSize.lg,
+    marginTop: Spacing.md,
+    fontSize: FontSize.md,
     fontWeight: '700',
     color: Colors.accent,
     letterSpacing: 1,
   },
   streakContainer: {
     alignItems: 'center',
-    marginTop: Spacing.xl,
+    alignSelf: 'stretch',
   },
   streakEmoji: {
-    fontSize: 40,
+    fontSize: 36,
   },
   streakCount: {
     fontSize: FontSize.giant,
     fontWeight: '800',
     color: Colors.streakFire,
-    lineHeight: FontSize.giant * 1.1,
+    lineHeight: FontSize.giant * 1.15,
+    fontVariant: ['tabular-nums'],
   },
   streakLabel: {
     fontSize: FontSize.md,
     color: Colors.textSecondary,
-    marginTop: Spacing.xs,
-  },
-  statsRow: {
-    flexDirection: 'row',
-    marginTop: Spacing.xl,
-    gap: Spacing.xxl,
-  },
-  stat: {
-    alignItems: 'center',
-  },
-  statValue: {
-    fontSize: FontSize.xl,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  statLabel: {
-    fontSize: FontSize.xs,
-    color: Colors.textMuted,
-    marginTop: Spacing.xs,
   },
   todayStatus: {
-    marginTop: Spacing.xl,
+    marginTop: -Spacing.sm,
     paddingVertical: Spacing.sm,
     paddingHorizontal: Spacing.lg,
     backgroundColor: Colors.surface,
     borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  todayStatusDone: {
+    borderColor: Colors.success,
   },
   todayText: {
     fontSize: FontSize.md,
     color: Colors.textSecondary,
     fontWeight: '500',
   },
-  pendingBanner: {
+  todayTextDone: {
+    color: Colors.text,
+  },
+  statsRow: {
     flexDirection: 'row',
+    alignSelf: 'stretch',
+    justifyContent: 'space-around',
+  },
+  stat: {
+    flex: 1,
     alignItems: 'center',
-    gap: Spacing.sm,
-    marginTop: Spacing.md,
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: Spacing.md,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.accentDim,
+    paddingHorizontal: Spacing.xs,
   },
-  pendingBannerError: {
-    borderColor: Colors.error,
+  statValue: {
+    fontSize: FontSize.xl,
+    fontWeight: '700',
+    color: Colors.text,
+    fontVariant: ['tabular-nums'],
   },
-  pendingTextError: {
-    color: Colors.error,
-  },
-  pendingIcon: {
-    fontSize: FontSize.sm,
-  },
-  pendingText: {
-    fontSize: FontSize.sm,
-    color: Colors.accent,
-    fontWeight: '600',
-  },
-  offlineText: {
-    marginTop: Spacing.md,
+  statLabel: {
     fontSize: FontSize.xs,
     color: Colors.textMuted,
+    marginTop: Spacing.xs,
   },
-  recordButtonContainer: {
+  hintCard: {
+    alignSelf: 'stretch',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: Colors.cardBorder,
+    padding: Spacing.md,
+    gap: Spacing.xs,
+  },
+  hintTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '700',
+    color: Colors.textSecondary,
+  },
+  hintText: {
+    fontSize: FontSize.sm,
+    color: Colors.textMuted,
+    lineHeight: 20,
+  },
+  footer: {
+    alignItems: 'center',
+    paddingTop: Spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: Colors.cardBorder,
+  },
+  recordButton: {
+    width: 128,
+    height: 128,
+    borderRadius: 64,
+    backgroundColor: Colors.accent,
+    overflow: 'hidden',
+    elevation: 8,
+  },
+  recordPressable: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  recordButton: {
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: Colors.accent,
-    justifyContent: 'center',
-    alignItems: 'center',
-    elevation: 8,
-    shadowColor: Colors.accent,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
-  },
-  recordButtonPressed: {
-    transform: [{ scale: 0.95 }],
-    opacity: 0.9,
-  },
-  recordButtonInner: {
-    alignItems: 'center',
-  },
-  recordButtonIcon: {
-    fontSize: 36,
-  },
   recordButtonText: {
     fontSize: FontSize.sm,
     fontWeight: '800',
-    color: Colors.white,
+    color: Colors.onAccent,
     marginTop: Spacing.xs,
     letterSpacing: 2,
+  },
+  uploadSlot: {
+    minHeight: 40,
+    alignSelf: 'stretch',
+    justifyContent: 'center',
+    paddingHorizontal: SCREEN_PADDING,
+  },
+  uploadText: {
+    fontSize: FontSize.sm,
+    color: Colors.accent,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  uploadTextError: {
+    color: Colors.error,
+  },
+  uploadTextMuted: {
+    color: Colors.textMuted,
+    fontWeight: '400',
   },
 });

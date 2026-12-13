@@ -28,7 +28,23 @@ import {
   ReminderResult,
   ReminderSettings,
 } from '../../src/services/notifications';
+import {
+  deriveReminderStatus,
+  describeReminderStatus,
+  type ConnectionStatus,
+} from '../../src/state/reminderStatus';
 import { DEFAULT_REMINDER } from '../../src/constants/config';
+
+const CONNECTION_COLORS: Record<ConnectionStatus, string> = {
+  checking: Colors.textMuted,
+  connected: Colors.success,
+  unreachable: Colors.error,
+};
+const CONNECTION_LABELS: Record<ConnectionStatus, string> = {
+  checking: 'Checking…',
+  connected: 'Connected',
+  unreachable: 'Not connected',
+};
 
 function explainResult(result: ReminderResult) {
   if (result === 'denied' || result === 'blocked') {
@@ -49,7 +65,7 @@ export default function SettingsScreen() {
   const [saved, setSaved] = useState<ReminderSettings>({ enabled: true, ...DEFAULT_REMINDER });
   const [permission, setPermission] = useState<NotificationPermission | null>(null);
   const [showIosPicker, setShowIosPicker] = useState(false);
-  const [apiConnected, setApiConnected] = useState<boolean | null>(null);
+  const [connection, setConnection] = useState<ConnectionStatus>('checking');
 
   const refreshPermission = useCallback(async () => {
     setPermission(await getNotificationPermission());
@@ -68,8 +84,8 @@ export default function SettingsScreen() {
   );
 
   const testConnection = async () => {
-    setApiConnected(null);
-    setApiConnected(await checkApiConnection());
+    setConnection('checking');
+    setConnection((await checkApiConnection()) ? 'connected' : 'unreachable');
   };
 
   const update = async (next: ReminderSettings) => {
@@ -88,7 +104,7 @@ export default function SettingsScreen() {
     const next = { ...saved, hour: date.getHours(), minute: date.getMinutes() };
     const result = await update(next);
     if (result === 'scheduled') {
-      Alert.alert('Saved', `Daily reminder set for ${formatReminderTime(next.hour, next.minute)} IST`);
+      Alert.alert('Saved', `You'll be reminded at ${formatReminderTime(next.hour, next.minute)} IST on days you haven't recorded yet.`);
     }
   };
 
@@ -131,10 +147,7 @@ export default function SettingsScreen() {
   };
 
   const timeLabel = `${formatReminderTime(saved.hour, saved.minute)} IST`;
-  let summary = `Reminds you every day at ${timeLabel}`;
-  if (!saved.enabled) summary = 'Reminder is off';
-  else if (permission === 'denied' || permission === 'blocked') summary = 'Notifications are blocked for Riff Journal, so no reminder will show.';
-  else if (permission === 'unavailable') summary = 'Reminders need a development build.';
+  const reminder = deriveReminderStatus(saved.enabled, permission, timeLabel);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -159,8 +172,8 @@ export default function SettingsScreen() {
           {showIosPicker && (
             <DateTimePicker value={pickerValue()} mode="time" display="spinner" onChange={onTimePicked} />
           )}
-          <Text style={styles.reminderSummary}>{summary}</Text>
-          {saved.enabled && (permission === 'denied' || permission === 'blocked') && (
+          <Text style={styles.reminderSummary}>{describeReminderStatus(reminder)}</Text>
+          {reminder.kind === 'blocked' && (
             <Pressable onPress={() => Linking.openSettings()}>
               <Text style={styles.retryText}>Open Android settings</Text>
             </Pressable>
@@ -182,22 +195,11 @@ export default function SettingsScreen() {
             <View
               style={[
                 styles.statusDot,
-                {
-                  backgroundColor:
-                    apiConnected === null
-                      ? Colors.textMuted
-                      : apiConnected
-                        ? Colors.success
-                        : Colors.error,
-                },
+                { backgroundColor: CONNECTION_COLORS[connection] },
               ]}
             />
             <Text style={styles.statusText}>
-              {apiConnected === null
-                ? 'Checking...'
-                : apiConnected
-                  ? 'Connected'
-                  : 'Not connected'}
+              {CONNECTION_LABELS[connection]}
             </Text>
             <Pressable onPress={testConnection}>
               <Text style={styles.retryText}>Retry</Text>

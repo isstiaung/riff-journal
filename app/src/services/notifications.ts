@@ -1,16 +1,23 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_REMINDER } from '../constants/config';
 
-// The reminder time is chosen and stored in IST (the journal's timezone). It is converted
-// to the phone's local time when scheduled, and re-checked on every launch in case the
-// phone's timezone changed.
+import { loadJournal } from './journal';
+import { planReminders } from '../utils/reminderPlan';
+import type { NotificationPermission } from '../state/reminderStatus';
+
+export type { NotificationPermission };
+
+// Smart reminder: the reminder time is chosen and stored in IST (the journal's timezone).
+// Instead of one repeating daily alarm, the next two weeks of reminders are scheduled as
+// one-off notifications from utils/reminderPlan.ts, which skips today once you've recorded and
+// names the streak at stake. The plan is rebuilt on launch, on return to the foreground, after
+// every save and whenever the setting changes (refreshReminders).
 
 const REMINDER_TIME_KEY = 'reminderTime'; // "H:MM" in IST
 const REMINDER_ENABLED_KEY = 'reminderEnabled'; // "true" | "false"
-const SCHEDULED_LOCAL_KEY = 'reminderScheduledLocal'; // "H:MM" local time last scheduled
+const LEGACY_SCHEDULED_LOCAL_KEY = 'reminderScheduledLocal'; // written by the daily-alarm version
 const PERMISSION_ASKED_KEY = 'notificationPermissionAsked'; // "true" once we have prompted
 const CHANNEL_ID = 'daily-reminder';
-const IST_OFFSET_MINUTES = 330;
 
 export interface ReminderSettings {
   enabled: boolean;
@@ -20,19 +27,11 @@ export interface ReminderSettings {
 }
 
 export type ReminderResult = 'scheduled' | 'cancelled' | 'unavailable' | 'denied' | 'blocked';
-export type NotificationPermission = 'granted' | 'denied' | 'blocked' | 'unavailable';
 
 export function formatReminderTime(hour: number, minute: number): string {
   const suffix = hour >= 12 ? 'PM' : 'AM';
   const h12 = hour % 12 === 0 ? 12 : hour % 12;
   return `${h12}:${String(minute).padStart(2, '0')} ${suffix}`;
-}
-
-/** Converts an IST wall-clock time to the phone's local wall-clock time today. */
-export function istToLocal(hour: number, minute: number, now: Date = new Date()): { hour: number; minute: number } {
-  const deviceOffsetMinutes = -now.getTimezoneOffset();
-  const total = (((hour * 60 + minute + deviceOffsetMinutes - IST_OFFSET_MINUTES) % 1440) + 1440) % 1440;
-  return { hour: Math.floor(total / 60), minute: total % 60 };
 }
 
 export async function getReminderSettings(): Promise<ReminderSettings> {
@@ -75,82 +74,89 @@ export async function getNotificationPermission(): Promise<NotificationPermissio
   return permission.canAskAgain ? 'denied' : 'blocked';
 }
 
-/**
- * Replaces any scheduled reminder with one matching the settings.
- * Asks for notification permission only when askPermission is true.
- */
-export async function applyReminder(
-  settings: ReminderSettings,
-  { askPermission = true }: { askPermission?: boolean } = {}
-): Promise<ReminderResult> {
-  const Notifications = await loadNotifications();
-  if (!Notifications) return 'unavailable';
-
-  await Notifications.cancelAllScheduledNotificationsAsync();
-  await AsyncStorage.removeItem(SCHEDULED_LOCAL_KEY);
-  if (!settings.enabled) return 'cancelled';
-
-  // Android 13+ only shows the permission prompt once a notification channel exists.
-  await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-    name: 'Daily practice reminder',
-    importance: Notifications.AndroidImportance.DEFAULT,
-  });
-
-  let permission = await Notifications.getPermissionsAsync();
-  if (permission.status !== 'granted') {
-    if (!askPermission || !permission.canAskAgain) {
-      return permission.canAskAgain ? 'denied' : 'blocked';
-    }
-    await AsyncStorage.setItem(PERMISSION_ASKED_KEY, 'true');
-    permission = await Notifications.requestPermissionsAsync();
-    if (permission.status !== 'granted') return permission.canAskAgain ? 'denied' : 'blocked';
-  }
-
-  const local = istToLocal(settings.hour, settings.minute);
-  await Notifications.scheduleNotificationAsync({
-    content: {
-      title: '🎸 Time to riff!',
-      body: "Record today's riff to keep your streak going.",
-      sound: true,
-    },
-    trigger: {
-      type: Notifications.SchedulableTriggerInputTypes.DAILY,
-      hour: local.hour,
-      minute: local.minute,
-      channelId: CHANNEL_ID,
-    },
-  });
-  await AsyncStorage.setItem(SCHEDULED_LOCAL_KEY, `${local.hour}:${local.minute}`);
-  return 'scheduled';
+// Planning cancels and re-schedules everything, so two overlapping runs would double up.
+let queue: Promise<unknown> = Promise.resolve();
+function serial<T>(fn: () => Promise<T>): Promise<T> {
+  const run = queue.then(fn, fn);
+  queue = run.catch(() => undefined);
+  return run;
 }
 
 /**
- * Called on app start. Makes sure the saved reminder (9 PM IST by default) is scheduled at
- * the right local time. Asks for permission only on the very first launch; after that the
- * user turns it on from Settings.
+ * Replaces the scheduled reminders with a fresh plan for these settings.
+ * Asks for notification permission only when askPermission is true.
  */
-export async function ensureReminderScheduled(): Promise<void> {
+export function applyReminder(
+  settings: ReminderSettings,
+  { askPermission = true }: { askPermission?: boolean } = {}
+): Promise<ReminderResult> {
+  return serial(async () => {
+    const Notifications = await loadNotifications();
+    if (!Notifications) return 'unavailable';
+
+    await Notifications.cancelAllScheduledNotificationsAsync();
+    await AsyncStorage.removeItem(LEGACY_SCHEDULED_LOCAL_KEY);
+    if (!settings.enabled) return 'cancelled';
+
+    // Android 13+ only shows the permission prompt once a notification channel exists.
+    await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
+      name: 'Daily practice reminder',
+      importance: Notifications.AndroidImportance.DEFAULT,
+    });
+
+    let permission = await Notifications.getPermissionsAsync();
+    if (permission.status !== 'granted') {
+      if (!askPermission || !permission.canAskAgain) {
+        return permission.canAskAgain ? 'denied' : 'blocked';
+      }
+      await AsyncStorage.setItem(PERMISSION_ASKED_KEY, 'true');
+      permission = await Notifications.requestPermissionsAsync();
+      if (permission.status !== 'granted') return permission.canAskAgain ? 'denied' : 'blocked';
+    }
+
+    // Uses the cached journal (server copy + riffs waiting to upload): no network needed.
+    const journal = await loadJournal({ network: false });
+    const plan = planReminders({
+      hour: settings.hour,
+      minute: settings.minute,
+      currentStreak: journal.streaks.currentStreak,
+      longestStreak: journal.streaks.longestStreak,
+      lastRecordedDate: journal.streaks.lastRecordedDate,
+    });
+    for (const reminder of plan) {
+      await Notifications.scheduleNotificationAsync({
+        content: { title: reminder.title, body: reminder.body, sound: true },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: reminder.at,
+          channelId: CHANNEL_ID,
+        },
+      });
+    }
+    return 'scheduled';
+  });
+}
+
+/**
+ * Rebuilds the reminder plan from the saved settings. Safe to call often: on launch, on return
+ * to the foreground, and after every save. Asks for permission only on the very first launch;
+ * after that the user turns it on from Settings.
+ */
+export async function refreshReminders(): Promise<void> {
   try {
     const settings = await getReminderSettings();
-    if (!settings.enabled) return;
-
     const Notifications = await loadNotifications();
     if (!Notifications) return;
-
-    const alreadyAsked = (await AsyncStorage.getItem(PERMISSION_ASKED_KEY)) === 'true';
+    if (!settings.enabled) {
+      await applyReminder(settings, { askPermission: false });
+      return;
+    }
     const permission = await Notifications.getPermissionsAsync();
     if (permission.status !== 'granted') {
+      const alreadyAsked = (await AsyncStorage.getItem(PERMISSION_ASKED_KEY)) === 'true';
       if (!alreadyAsked && permission.canAskAgain) await applyReminder(settings, { askPermission: true });
       return;
     }
-
-    const local = istToLocal(settings.hour, settings.minute);
-    const [scheduled, scheduledLocal] = await Promise.all([
-      Notifications.getAllScheduledNotificationsAsync(),
-      AsyncStorage.getItem(SCHEDULED_LOCAL_KEY),
-    ]);
-    if (scheduled.length > 0 && scheduledLocal === `${local.hour}:${local.minute}`) return;
-
     await applyReminder(settings, { askPermission: false });
   } catch (err) {
     console.warn('[reminder] could not schedule:', err);

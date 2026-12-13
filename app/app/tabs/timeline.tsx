@@ -1,109 +1,112 @@
-import { useState, useCallback, useRef, useMemo, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  FlatList,
-  Pressable,
-  ActivityIndicator,
-  Alert,
-} from 'react-native';
-import { useFocusEffect } from 'expo-router';
-import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
+import { useState, useMemo, memo } from 'react';
+import { View, Text, StyleSheet, FlatList, SectionList, Pressable, ActivityIndicator } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { format, startOfWeek } from 'date-fns';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, FontSize, Spacing, TAGS } from '../../src/constants/theme';
-import { Riff } from '../../src/services/metadata';
-import { loadJournal, Journal } from '../../src/services/journal';
-import { getRiffUrl } from '../../src/services/api';
-import { enterPlaybackMode } from '../../src/services/audio';
-import { fileExists } from '../../src/utils/files';
+import type { Riff } from '../../src/services/metadata';
+import { useJournal } from '../../src/hooks/useJournal';
+import { useRiffPlayer } from '../../src/hooks/useRiffPlayer';
+import type { RiffPlayback } from '../../src/state/playbackMachine';
+import { describeUploadStatus } from '../../src/state/uploadStatus';
 import { formatRiffDate, parseRiffDate } from '../../src/utils/dates';
-import { subscribeToQueue } from '../../src/services/offlineQueue';
+import { formatDuration } from '../../src/utils/format';
 
-interface WeekGroup {
-  weekLabel: string;
-  weekStart: Date;
-  riffs: Riff[];
+const MAX_VISIBLE_TAGS = 6;
+
+interface WeekSection {
+  key: string;
+  title: string;
+  data: Riff[];
 }
 
-export default function TimelineScreen() {
-  const [journal, setJournal] = useState<Journal | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const [playingId, setPlayingId] = useState<string | null>(null);
-  const playerRef = useRef<AudioPlayer | null>(null);
-  // Bumped on every play/stop so a slow URL fetch can't start audio after the user moved on.
-  const playTokenRef = useRef(0);
-
-  const stopPlayback = useCallback(() => {
-    playTokenRef.current++;
-    const player = playerRef.current;
-    playerRef.current = null;
-    if (player) {
-      try {
-        player.remove();
-      } catch {
-        // already released
-      }
+function groupByWeek(riffs: Riff[]): WeekSection[] {
+  const sections = new Map<string, WeekSection>();
+  for (const riff of riffs) {
+    const date = parseRiffDate(riff.recordedAt);
+    const weekStart = date ? startOfWeek(date, { weekStartsOn: 1 }) : null;
+    const key = weekStart ? String(weekStart.getTime()) : 'unknown';
+    let section = sections.get(key);
+    if (!section) {
+      section = { key, title: weekStart ? `Week of ${format(weekStart, 'MMMM d, yyyy')}` : 'Unknown date', data: [] };
+      sections.set(key, section);
     }
-    setPlayingId(null);
-  }, []);
+    section.data.push(riff);
+  }
+  // Riffs arrive newest first, so sections are already in order; undated ones go last.
+  return [...sections.values()].sort((a, b) => (a.key === 'unknown' ? 1 : b.key === 'unknown' ? -1 : 0));
+}
 
-  const loadData = useCallback(async (network = true) => {
-    try {
-      setJournal(await loadJournal({ network }));
-    } catch {
-      // Keep whatever was shown before
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  // Redraw from the cached copy (no network) when the upload queue changes.
-  useEffect(() => subscribeToQueue(() => loadData(false)), [loadData]);
-
-  useFocusEffect(
-    useCallback(() => {
-      loadData();
-      // Stop any playing audio when leaving screen
-      return stopPlayback;
-    }, [loadData, stopPlayback])
+const RiffRow = memo(function RiffRow({
+  riff,
+  waiting,
+  playback,
+  onPress,
+}: {
+  riff: Riff;
+  waiting: boolean;
+  playback: RiffPlayback;
+  onPress: (riff: Riff) => void;
+}) {
+  const extraTags = riff.tags.length - MAX_VISIBLE_TAGS;
+  const note = riff.note.trim();
+  return (
+    <Pressable
+      style={[styles.riffCard, (playback === 'playing' || playback === 'loading') && styles.riffCardActive]}
+      onPress={() => onPress(riff)}
+      android_ripple={{ color: Colors.ripple }}
+      accessibilityRole="button"
+      accessibilityLabel={`${formatRiffDate(riff.recordedAt, 'EEEE, MMMM d, h:mm a')}, ${formatDuration(riff.durationSeconds)}`}
+      accessibilityHint={playback === 'playing' ? 'Stops playback' : 'Plays this riff'}
+      accessibilityState={{ busy: playback === 'loading' }}
+    >
+      <View style={styles.riffHeader}>
+        <Text style={styles.riffDate} numberOfLines={1}>
+          {formatRiffDate(riff.recordedAt, 'EEE, MMM d · h:mm a')}
+        </Text>
+        <View style={styles.playPill}>
+          <View style={styles.playIcon}>
+            {playback === 'loading' ? (
+              <ActivityIndicator size="small" color={Colors.accent} />
+            ) : (
+              <Ionicons name={playback === 'playing' ? 'stop' : 'play'} size={14} color={Colors.accent} />
+            )}
+          </View>
+          <Text style={styles.riffDuration}>{formatDuration(riff.durationSeconds)}</Text>
+        </View>
+      </View>
+      {waiting && <Text style={styles.pendingLabel}>Waiting to upload · plays from this phone</Text>}
+      {playback === 'failed' && <Text style={styles.errorLabel}>Couldn’t play this riff. Check your connection.</Text>}
+      {riff.tags.length > 0 && (
+        <View style={styles.riffTags}>
+          {riff.tags.slice(0, MAX_VISIBLE_TAGS).map((tag) => (
+            <View key={tag} style={styles.riffTagChip}>
+              <Text style={styles.riffTagText} numberOfLines={1}>
+                {tag}
+              </Text>
+            </View>
+          ))}
+          {extraTags > 0 && (
+            <View style={styles.riffTagChip}>
+              <Text style={styles.riffTagText}>+{extraTags}</Text>
+            </View>
+          )}
+        </View>
+      )}
+      {note ? (
+        <Text style={styles.riffNote} numberOfLines={3}>
+          {note}
+        </Text>
+      ) : null}
+    </Pressable>
   );
+});
 
-  const handlePlay = async (riff: Riff) => {
-    const wasPlaying = playingId === riff.id;
-    stopPlayback();
-    if (wasPlaying) return;
-
-    const token = playTokenRef.current;
-    setPlayingId(riff.id);
-    try {
-      // Riffs that haven't uploaded yet play from the copy on this phone.
-      const localUri = journal?.pendingLocalUris[riff.id];
-      const uri = localUri && fileExists(localUri) ? localUri : await getRiffUrl(riff.filename);
-      if (token !== playTokenRef.current) return;
-      if (!uri) {
-        setPlayingId(null);
-        Alert.alert('Can\'t play this riff', 'Check your connection and try again.');
-        return;
-      }
-
-      await enterPlaybackMode();
-      if (token !== playTokenRef.current) return;
-
-      const player = createAudioPlayer({ uri });
-      playerRef.current = player;
-      player.addListener('playbackStatusUpdate', (status) => {
-        if (status.didJustFinish && playerRef.current === player) {
-          setTimeout(stopPlayback, 0);
-        }
-      });
-      player.play();
-    } catch {
-      if (token === playTokenRef.current) setPlayingId(null);
-    }
-  };
+export default function TimelineScreen() {
+  const view = useJournal();
+  const journal = view.status === 'ready' ? view.journal : null;
+  const player = useRiffPlayer(journal?.pendingLocalUris);
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
 
   const riffs = journal?.riffs ?? [];
 
@@ -118,43 +121,21 @@ export default function TimelineScreen() {
     return ['all', ...TAGS, ...[...custom].sort()];
   }, [riffs]);
 
-  const filteredRiffs = riffs.filter((riff) =>
-    selectedTag ? riff.tags.includes(selectedTag) : true
+  const sections = useMemo(
+    () => groupByWeek(selectedTag ? riffs.filter((r) => r.tags.includes(selectedTag)) : riffs),
+    [riffs, selectedTag]
   );
 
-  // Group by week
-  const weekGroups: WeekGroup[] = [];
-  for (const riff of filteredRiffs) {
-    const date = parseRiffDate(riff.recordedAt);
-    const weekStart = date ? startOfWeek(date, { weekStartsOn: 1 }) : new Date(0);
-    const existing = weekGroups.find((g) => g.weekStart.getTime() === weekStart.getTime());
-    if (existing) {
-      existing.riffs.push(riff);
-    } else {
-      weekGroups.push({
-        weekLabel: date ? `Week of ${format(weekStart, 'MMMM d, yyyy')}` : 'Unknown date',
-        weekStart,
-        riffs: [riff],
-      });
-    }
-  }
-
-  if (loading) {
-    return (
-      <SafeAreaView style={styles.container}>
-        <ActivityIndicator size="large" color={Colors.accent} />
-      </SafeAreaView>
-    );
-  }
+  const uploadText = view.status === 'ready' && view.upload.kind !== 'synced' ? describeUploadStatus(view.upload) : '';
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <Text style={styles.title}>Timeline</Text>
-      {journal?.offline && (
-        <Text style={styles.offlineText}>Offline · showing your last synced data</Text>
-      )}
+      {/* Reserved line, so the list doesn't jump when the status changes. */}
+      <Text style={styles.statusText} numberOfLines={1}>
+        {uploadText || ' '}
+      </Text>
 
-      {/* Tag Filter */}
       <FlatList
         horizontal
         data={filterTags}
@@ -162,75 +143,48 @@ export default function TimelineScreen() {
         showsHorizontalScrollIndicator={false}
         style={styles.filterList}
         contentContainerStyle={styles.filterContent}
-        renderItem={({ item }) => (
-          <Pressable
-            style={[
-              styles.filterChip,
-              (item === 'all' ? !selectedTag : selectedTag === item) &&
-                styles.filterChipActive,
-            ]}
-            onPress={() => setSelectedTag(item === 'all' ? null : item)}
-          >
-            <Text
-              style={[
-                styles.filterChipText,
-                (item === 'all' ? !selectedTag : selectedTag === item) &&
-                  styles.filterChipTextActive,
-              ]}
+        renderItem={({ item }) => {
+          const active = item === 'all' ? !selectedTag : selectedTag === item;
+          return (
+            <Pressable
+              style={[styles.filterChip, active && styles.filterChipActive]}
+              onPress={() => {
+                player.stop();
+                setSelectedTag(item === 'all' ? null : item);
+              }}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: active }}
             >
-              {item}
-            </Text>
-          </Pressable>
-        )}
+              <Text style={[styles.filterChipText, active && styles.filterChipTextActive]} numberOfLines={1}>
+                {item}
+              </Text>
+            </Pressable>
+          );
+        }}
       />
 
-      {/* Riff List */}
-      {filteredRiffs.length === 0 ? (
+      {view.status === 'loading' ? null : sections.length === 0 ? (
         <View style={styles.emptyState}>
           <Text style={styles.emptyText}>
-            {selectedTag ? `No riffs tagged "${selectedTag}" yet.` : 'No riffs yet. Go record one!'}
+            {selectedTag ? `No riffs tagged “${selectedTag}” yet.` : 'No riffs yet. Tap Record on Home to make your first one.'}
           </Text>
         </View>
       ) : (
-        <FlatList
-          data={weekGroups}
-          keyExtractor={(item) => item.weekLabel}
-          contentContainerStyle={{ paddingBottom: Spacing.xxl }}
-          renderItem={({ item: group }) => (
-            <View style={styles.weekGroup}>
-              <Text style={styles.weekLabel}>{group.weekLabel}</Text>
-              {group.riffs.map((riff) => (
-                <Pressable
-                  key={riff.id}
-                  style={styles.riffCard}
-                  onPress={() => handlePlay(riff)}
-                >
-                  <View style={styles.riffHeader}>
-                    <Text style={styles.riffDate}>
-                      {formatRiffDate(riff.recordedAt, 'EEE, MMM d · h:mm a')}
-                    </Text>
-                    <Text style={styles.riffDuration}>
-                      {playingId === riff.id ? '⏹' : '▶️'} {riff.durationSeconds}s
-                    </Text>
-                  </View>
-                  {journal?.pendingLocalUris[riff.id] && (
-                    <Text style={styles.pendingLabel}>⏳ Waiting to upload</Text>
-                  )}
-                  {riff.tags.length > 0 && (
-                    <View style={styles.riffTags}>
-                      {riff.tags.map((tag) => (
-                        <View key={tag} style={styles.riffTagChip}>
-                          <Text style={styles.riffTagText}>{tag}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  )}
-                  {riff.note ? (
-                    <Text style={styles.riffNote}>{riff.note}</Text>
-                  ) : null}
-                </Pressable>
-              ))}
-            </View>
+        <SectionList
+          sections={sections}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.listContent}
+          stickySectionHeadersEnabled={false}
+          initialNumToRender={12}
+          windowSize={7}
+          renderSectionHeader={({ section }) => <Text style={styles.weekLabel}>{section.title}</Text>}
+          renderItem={({ item }) => (
+            <RiffRow
+              riff={item}
+              waiting={!!journal?.pendingLocalUris[item.id]}
+              playback={player.statusOf(item.id)}
+              onPress={player.toggle}
+            />
           )}
         />
       )}
@@ -249,33 +203,30 @@ const styles = StyleSheet.create({
     color: Colors.text,
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.lg,
-    paddingBottom: Spacing.sm,
   },
-  offlineText: {
+  statusText: {
     fontSize: FontSize.xs,
     color: Colors.textMuted,
     paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.sm,
-  },
-  pendingLabel: {
-    fontSize: FontSize.xs,
-    color: Colors.accent,
-    marginTop: Spacing.xs,
+    paddingVertical: Spacing.xs,
   },
   filterList: {
-    maxHeight: 50,
+    flexGrow: 0,
   },
   filterContent: {
     paddingHorizontal: Spacing.lg,
+    paddingBottom: Spacing.sm,
     gap: Spacing.sm,
   },
   filterChip: {
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
+    minHeight: 40,
+    justifyContent: 'center',
     borderRadius: 20,
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
+    maxWidth: 240,
   },
   filterChipActive: {
     backgroundColor: Colors.accentDim,
@@ -287,20 +238,22 @@ const styles = StyleSheet.create({
   },
   filterChipTextActive: {
     color: Colors.white,
-    fontWeight: '600',
   },
   emptyState: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    paddingHorizontal: Spacing.xl,
   },
   emptyText: {
     fontSize: FontSize.md,
     color: Colors.textMuted,
+    textAlign: 'center',
+    lineHeight: 22,
   },
-  weekGroup: {
+  listContent: {
     paddingHorizontal: Spacing.lg,
-    marginTop: Spacing.lg,
+    paddingBottom: Spacing.xxl,
   },
   weekLabel: {
     fontSize: FontSize.sm,
@@ -308,6 +261,7 @@ const styles = StyleSheet.create({
     color: Colors.textMuted,
     textTransform: 'uppercase',
     letterSpacing: 1,
+    marginTop: Spacing.lg,
     marginBottom: Spacing.sm,
     paddingBottom: Spacing.xs,
     borderBottomWidth: 1,
@@ -320,21 +274,53 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
+    overflow: 'hidden',
+  },
+  riffCardActive: {
+    borderColor: Colors.accent,
   },
   riffHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: Spacing.sm,
   },
   riffDate: {
+    flex: 1,
+    minWidth: 0,
     fontSize: FontSize.sm,
     color: Colors.text,
     fontWeight: '500',
+  },
+  playPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    flexShrink: 0,
+  },
+  playIcon: {
+    width: 20,
+    height: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   riffDuration: {
     fontSize: FontSize.sm,
     color: Colors.accent,
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    minWidth: 36,
+    textAlign: 'right',
+  },
+  pendingLabel: {
+    fontSize: FontSize.xs,
+    color: Colors.accent,
+    marginTop: Spacing.xs,
+  },
+  errorLabel: {
+    fontSize: FontSize.xs,
+    color: Colors.error,
+    marginTop: Spacing.xs,
   },
   riffTags: {
     flexDirection: 'row',
@@ -347,6 +333,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 10,
     backgroundColor: Colors.surfaceLight,
+    maxWidth: '100%',
   },
   riffTagText: {
     fontSize: FontSize.xs,
@@ -357,5 +344,6 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     fontStyle: 'italic',
     marginTop: Spacing.sm,
+    lineHeight: 20,
   },
 });
