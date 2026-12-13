@@ -46,6 +46,7 @@ test('then vs now: nearest to 30 days, at least a week apart', () => {
 
 test('reminders: nothing today once recorded; tomorrow names the streak', () => {
   const plan = planReminders({ hour: 21, minute: 0, currentStreak: 6, longestStreak: 9, lastRecordedDate: '2026-12-16', now: NOW, days: 14 });
+  assert.equal(planReminders({ hour: 21, minute: 0, currentStreak: 0, longestStreak: 0, lastRecordedDate: '', now: NOW }).length, 60); // two months by default
   assert.equal(plan[0].at.toISOString(), istDateTime('2026-12-17', 21, 0).toISOString());
   assert.equal(plan[0].title, '🔥 Your 6-day streak ends at midnight');
   assert.equal(plan.length, 13);

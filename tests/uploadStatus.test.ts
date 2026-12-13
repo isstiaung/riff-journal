@@ -17,6 +17,9 @@ test('upload text pluralises and formats counts', () => {
   assert.equal(describeUploadStatus({ kind: 'uploading', count: 1 }), 'Uploading 1 riff…');
   assert.equal(describeUploadStatus({ kind: 'waiting', count: 1284 }), '1,284 riffs waiting to upload · Tap to retry');
   assert.equal(describeUploadStatus({ kind: 'synced' }), '');
+  // Timeline's line isn't tappable, so it must not say "Tap"
+  assert.doesNotMatch(describeUploadStatus({ kind: 'rejected', count: 2, reason: 'x' }, { tappable: false }), /Tap/);
+  assert.doesNotMatch(describeUploadStatus({ kind: 'waiting', count: 2 }, { tappable: false }), /Tap/);
 });
 
 test('reminder status', () => {

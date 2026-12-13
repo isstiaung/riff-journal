@@ -5,11 +5,13 @@
 // - Nothing is scheduled for today once you've recorded today.
 // - The next reminder says exactly what's at stake ("Your 6-day streak ends at midnight").
 // - Reminders further out are generic, because the plan is rebuilt before they matter.
-// - The plan covers REMINDER_DAYS days; the last one says reminders pause unless you open the app.
+// - The plan covers REMINDER_DAYS days (two months), so reminders keep coming for a long while even
+//   if you stop opening the app, which is exactly when they matter. The last one says they pause.
+//   (A repeating daily alarm can't skip recorded days, and one starting later can't be scheduled.)
 
 import { addDays, istDateTime, toISTDay } from '../../../shared/streaks';
 
-export const REMINDER_DAYS = 14;
+export const REMINDER_DAYS = 60;
 
 export interface PlannedReminder {
   at: Date;

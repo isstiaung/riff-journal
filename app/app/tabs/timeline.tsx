@@ -126,7 +126,7 @@ export default function TimelineScreen() {
     [riffs, selectedTag]
   );
 
-  const uploadText = view.status === 'ready' && view.upload.kind !== 'synced' ? describeUploadStatus(view.upload) : '';
+  const uploadText = view.status === 'ready' && view.upload.kind !== 'synced' ? describeUploadStatus(view.upload, { tappable: false }) : '';
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>

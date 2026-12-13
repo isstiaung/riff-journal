@@ -8,7 +8,7 @@ import type { NotificationPermission } from '../state/reminderStatus';
 export type { NotificationPermission };
 
 // Smart reminder: the reminder time is chosen and stored in IST (the journal's timezone).
-// Instead of one repeating daily alarm, the next two weeks of reminders are scheduled as
+// Instead of one repeating daily alarm, the next two months of reminders are scheduled as
 // one-off notifications from utils/reminderPlan.ts, which skips today once you've recorded and
 // names the streak at stake. The plan is rebuilt on launch, on return to the foreground, after
 // every save and whenever the setting changes (refreshReminders).
@@ -17,6 +17,7 @@ const REMINDER_TIME_KEY = 'reminderTime'; // "H:MM" in IST
 const REMINDER_ENABLED_KEY = 'reminderEnabled'; // "true" | "false"
 const LEGACY_SCHEDULED_LOCAL_KEY = 'reminderScheduledLocal'; // written by the daily-alarm version
 const PERMISSION_ASKED_KEY = 'notificationPermissionAsked'; // "true" once we have prompted
+const PLAN_SIGNATURE_KEY = 'reminderPlanSignature'; // the plan last scheduled, to skip identical re-plans
 const CHANNEL_ID = 'daily-reminder';
 
 export interface ReminderSettings {
@@ -94,9 +95,12 @@ export function applyReminder(
     const Notifications = await loadNotifications();
     if (!Notifications) return 'unavailable';
 
-    await Notifications.cancelAllScheduledNotificationsAsync();
     await AsyncStorage.removeItem(LEGACY_SCHEDULED_LOCAL_KEY);
-    if (!settings.enabled) return 'cancelled';
+    if (!settings.enabled) {
+      await Notifications.cancelAllScheduledNotificationsAsync();
+      await AsyncStorage.removeItem(PLAN_SIGNATURE_KEY);
+      return 'cancelled';
+    }
 
     // Android 13+ only shows the permission prompt once a notification channel exists.
     await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
@@ -123,6 +127,16 @@ export function applyReminder(
       longestStreak: journal.streaks.longestStreak,
       lastRecordedDate: journal.streaks.lastRecordedDate,
     });
+
+    // Re-planning happens on every foreground; skip it when nothing changed and all are still scheduled.
+    const signature = plan.map((r) => `${r.at.getTime()}|${r.title}|${r.body}`).join('\n');
+    const [previous, scheduled] = await Promise.all([
+      AsyncStorage.getItem(PLAN_SIGNATURE_KEY),
+      Notifications.getAllScheduledNotificationsAsync(),
+    ]);
+    if (previous === signature && scheduled.length === plan.length) return 'scheduled';
+
+    await Notifications.cancelAllScheduledNotificationsAsync();
     for (const reminder of plan) {
       await Notifications.scheduleNotificationAsync({
         content: { title: reminder.title, body: reminder.body, sound: true },
@@ -133,6 +147,7 @@ export function applyReminder(
         },
       });
     }
+    await AsyncStorage.setItem(PLAN_SIGNATURE_KEY, signature);
     return 'scheduled';
   });
 }

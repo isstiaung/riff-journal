@@ -44,8 +44,9 @@ function Side({ label, riff, status, onPress }: { label: string; riff: Riff; sta
       </View>
       <View style={styles.sideText}>
         <Text style={styles.sideLabel}>{label}</Text>
-        <Text style={styles.sideMeta} numberOfLines={1}>
-          {dayLabel(riff)} · {formatDuration(riff.durationSeconds)}
+        {/* A failed load says so in place of the date, so the card never needs a spare error line. */}
+        <Text style={[styles.sideMeta, status === 'failed' && styles.sideMetaError]} numberOfLines={1}>
+          {status === 'failed' ? 'Couldn’t play · tap to retry' : `${dayLabel(riff)} · ${formatDuration(riff.durationSeconds)}`}
         </Text>
       </View>
     </Pressable>
@@ -56,7 +57,6 @@ function Side({ label, riff, status, onPress }: { label: string; riff: Riff; sta
 export default function ThenVsNow({ pair, statusOf, onPlay, bothActive, onPlayBoth }: Props) {
   const thenStatus = statusOf(pair.then.id);
   const nowStatus = statusOf(pair.now.id);
-  const failed = thenStatus === 'failed' || nowStatus === 'failed';
 
   return (
     <View style={styles.card}>
@@ -67,7 +67,6 @@ export default function ThenVsNow({ pair, statusOf, onPlay, bothActive, onPlayBo
         <Side label="Now" riff={pair.now} status={nowStatus} onPress={() => onPlay(pair.now)} />
       </View>
       <Button label={bothActive ? 'Stop' : 'Play then → now'} onPress={onPlayBoth} variant="secondary" />
-      <Text style={[styles.error, !failed && styles.invisible]}>Couldn’t play that riff. Check your connection.</Text>
     </View>
   );
 }
@@ -132,11 +131,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     fontVariant: ['tabular-nums'],
   },
-  error: {
-    fontSize: FontSize.xs,
+  sideMetaError: {
     color: Colors.error,
-  },
-  invisible: {
-    opacity: 0,
   },
 });

@@ -97,8 +97,7 @@ export default function HomeScreen() {
           <Stat value={journal ? formatTotalTime(totalSeconds) : '–'} label="played" />
         </View>
 
-        <PracticeCalendar riffs={journal?.riffs ?? []} horizontalInset={SCREEN_PADDING * 2} />
-
+        {/* Then vs now sits above the fold: it is the part of Home that pays you back. */}
         {pair ? (
           <ThenVsNow
             pair={pair}
@@ -113,6 +112,8 @@ export default function HomeScreen() {
             <Text style={styles.hintText}>Keep recording. After a week you can play your first riff next to your latest.</Text>
           </View>
         ) : null}
+
+        <PracticeCalendar riffs={journal?.riffs ?? []} horizontalInset={SCREEN_PADDING * 2} />
       </ScrollView>
 
       <View style={styles.footer}>

@@ -120,6 +120,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/api/metadata') {
     if (DELAY) await new Promise((r) => setTimeout(r, DELAY));
     const name = datasetFor(req, url);
+    if (name === 'live') console.log(`metadata (live, ${live.riffs.length} riffs)`);
     return send(200, JSON.stringify(name === 'live' ? live : getDataset(name)));
   }
   if (url.pathname === '/api/upload' && req.method === 'POST') {

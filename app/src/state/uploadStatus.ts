@@ -29,7 +29,12 @@ function riffCount(n: number): string {
   return plural(n, 'riff', 'riffs');
 }
 
-export function describeUploadStatus(status: UploadStatus): string {
+/** `tappable`: whether the line it appears on retries or explains when tapped (Home) or not (Timeline). */
+export function describeUploadStatus(status: UploadStatus, { tappable = true }: { tappable?: boolean } = {}): string {
+  if (!tappable) {
+    if (status.kind === 'waiting') return `${riffCount(status.count)} waiting to upload`;
+    if (status.kind === 'rejected') return `${riffCount(status.count)} couldn't upload · details on Home`;
+  }
   switch (status.kind) {
     case 'synced':
       return '';

@@ -93,7 +93,7 @@ my-riff-journal/
 - Group by week with a subtle divider showing "Week of April 1, 2026"
 
 ### 4. Settings Screen
-- **Daily reminder (smart)** — time picker, default 9:00 PM IST. Only fires on days you haven't recorded yet, and names the streak at stake ("Your 6-day streak ends at midnight"). Implemented as two weeks of one-off notifications planned by `app/src/utils/reminderPlan.ts` and rebuilt on launch, foreground, every save and every settings change
+- **Daily reminder (smart)** — time picker, default 9:00 PM IST. Only fires on days you haven't recorded yet, and names the streak at stake ("Your 6-day streak ends at midnight"). Implemented as two months (60 days) of one-off notifications, so reminders continue even if the app isn't opened for weeks, planned by `app/src/utils/reminderPlan.ts` and rebuilt on launch, foreground, every save and every settings change
 - **Export all data** — downloads `metadata.json`
 - **API connection status** — green/red indicator showing if the API is reachable
 - **About** — version number, "Built with Claude Code"
@@ -147,6 +147,12 @@ cd app && npx tsc --noEmit -p .         # typecheck the app
 cd web && npm run build && node dev/server.mjs           # web listener on :8790 with fixture data (dev only)
 cd web && npm run build && node dev/layout-shift.mjs <label>   # layout-shift videos + report in web/out/
 ```
+
+Testing the app on an emulator or phone without touching the real bucket: run `node web/dev/server.mjs`
+(it doubles as a writable in-memory fake API), `adb reverse tcp:8790 tcp:8790` and `tcp:8081 tcp:8081`,
+put `EXPO_PUBLIC_API_URL=http://localhost:8790` in a temporary `app/.env.development.local`, start Metro
+with `npx expo start --clear`, and delete that file afterwards. Setting the variable in the shell is NOT
+enough: in dev builds Expo's env module lets `.env` win over the shell, so the app would talk to production.
 
 Worst-case data (break-ui): `shared/fixtures.ts` has demo / worst / empty / one / huge datasets shaped
 like `GET /api/metadata`. The web dev server serves them with a "Demo / Worst case / …" switch; debug

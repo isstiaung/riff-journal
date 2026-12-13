@@ -105,6 +105,8 @@ export default function RecordScreen() {
 
   /** Runs while the machine is in `starting`: mic permission, then record. */
   const beginRecording = useCallback(async () => {
+    // Only from `starting`: a re-run effect (e.g. Fast Refresh during review) must not start the mic again.
+    if (stateRef.current.kind !== 'starting') return;
     try {
       let { granted, canAskAgain } = await getRecordingPermissionsAsync();
       if (!granted && canAskAgain) ({ granted } = await requestRecordingPermissionsAsync());
@@ -127,7 +129,7 @@ export default function RecordScreen() {
       console.warn('[record] start failed', err);
       if (aliveRef.current) send({ type: 'START_FAILED', reason: 'micUnavailable' });
     }
-  }, [recorder, send]);
+  }, [recorder, send, stateRef]);
 
   // One tap from Home: the screen opens in `starting` and goes straight to recording.
   useEffect(() => {
@@ -578,10 +580,11 @@ const styles = StyleSheet.create({
     borderTopColor: Colors.cardBorder,
     backgroundColor: Colors.background,
   },
+  // Discard keeps its natural width (never truncated); Save takes the rest.
   discard: {
-    flex: 1,
+    flexShrink: 0,
   },
   save: {
-    flex: 2,
+    flex: 1,
   },
 });
