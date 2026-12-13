@@ -1,33 +1,24 @@
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, FontSize, Spacing } from '../constants/theme';
-import Button from './Button';
+import { Colors, Spacing, Type } from '../constants/theme';
 import { PRACTICE_PLAN, type TodaysPractice, type TempoSuggestion } from '../../../shared/practicePlan';
 
-// Today's exercise from the "back to guitar" plan, so opening the app never starts with
-// "what should I play?". The tempo suggestion turns progress into a number that climbs.
+// Today's exercise, the hero of Home: what to play, how, and at what tempo. The button that starts
+// it lives in Home's footer, so there's only ever one main action on screen.
 
-interface Props {
-  today: TodaysPractice;
-  tempo: TempoSuggestion;
-  onStart: () => void;
-  onAnother: () => void;
+export function tempoText(tempo: TempoSuggestion): string {
+  if (tempo.bpm === null) return 'Free time, no metronome';
+  return tempo.last ? `${tempo.bpm} bpm, up from ${tempo.last.bpm} last time` : `${tempo.bpm} bpm to start`;
 }
 
-export default function TodayPractice({ today, tempo, onStart, onAnother }: Props) {
+export default function TodayPractice({ today, tempo, onAnother }: { today: TodaysPractice; tempo: TempoSuggestion; onAnother: () => void }) {
   const { prompt, dayInPlan, round, doneToday, next } = today;
-  const tempoText =
-    tempo.bpm === null
-      ? 'Free time, no metronome'
-      : tempo.last
-        ? `${tempo.bpm} bpm · last time ${tempo.last.bpm}`
-        : `${tempo.bpm} bpm to start`;
+  const position = `Day ${dayInPlan} of ${PRACTICE_PLAN.length}${round > 1 ? `, round ${round}` : ''}`;
   return (
-    <View style={[styles.card, doneToday && styles.cardDone]}>
-      <View style={styles.header}>
-        <Text style={styles.eyebrow} numberOfLines={1}>
-          {doneToday ? "Today's practice ✓" : "Today's practice"} · {dayInPlan} of {PRACTICE_PLAN.length}
-          {round > 1 ? ` · round ${round}` : ''}
+    <View style={styles.section}>
+      <View style={styles.meta}>
+        <Text style={[styles.position, doneToday && styles.positionDone]}>
+          {doneToday ? `${position}. Done today` : position}
         </Text>
         {!doneToday && (
           <Pressable
@@ -35,97 +26,66 @@ export default function TodayPractice({ today, tempo, onStart, onAnother }: Prop
             hitSlop={12}
             android_ripple={{ color: Colors.ripple, borderless: true }}
             accessibilityRole="button"
-            accessibilityLabel="Show another exercise"
+            accessibilityLabel="Show a different exercise"
           >
-            <Text style={styles.another}>Another</Text>
+            <Text style={styles.another}>Something else</Text>
           </Pressable>
         )}
       </View>
       <Text style={styles.title}>{prompt.title}</Text>
-      <Text style={styles.how} numberOfLines={3}>
-        {prompt.how}
-      </Text>
+      <Text style={styles.how}>{prompt.how}</Text>
       <View style={styles.tempoRow}>
-        <Ionicons name="musical-note" size={14} color={Colors.accent} />
-        <Text style={styles.tempo}>{tempoText}</Text>
+        <Ionicons name={tempo.bpm === null ? 'musical-notes' : 'speedometer-outline'} size={18} color={Colors.accent} />
+        <Text style={styles.tempo}>{tempoText(tempo)}</Text>
       </View>
-      <Button
-        label={doneToday ? 'Play it again' : tempo.bpm === null ? 'Practice this' : 'Practice with count-in'}
-        onPress={onStart}
-        variant={doneToday ? 'secondary' : 'outline'}
-        style={styles.button}
-      />
-      {doneToday && (
-        <Text style={styles.next} numberOfLines={1}>
-          Tomorrow: {next.title}
-        </Text>
-      )}
+      {doneToday && <Text style={styles.next}>Tomorrow: {next.title}</Text>}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
+  section: {
     alignSelf: 'stretch',
-    backgroundColor: Colors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: Colors.accentDim,
-    padding: Spacing.md,
-    gap: Spacing.xs,
+    gap: Spacing.sm,
   },
-  cardDone: {
-    borderColor: Colors.cardBorder,
-  },
-  header: {
+  meta: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: Spacing.sm,
+    gap: Spacing.md,
   },
-  eyebrow: {
+  position: {
+    ...Type.small,
     flexShrink: 1,
-    fontSize: FontSize.xs,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
+  },
+  positionDone: {
+    color: Colors.success,
   },
   another: {
-    fontSize: FontSize.sm,
+    ...Type.smallBold,
     color: Colors.accent,
-    fontWeight: '600',
   },
   title: {
-    fontSize: FontSize.lg,
-    fontWeight: '700',
-    color: Colors.text,
-    marginTop: Spacing.xs,
+    ...Type.title,
+    fontSize: 40,
+    lineHeight: 42,
   },
   how: {
-    fontSize: FontSize.sm,
+    ...Type.body,
     color: Colors.textSecondary,
-    lineHeight: 20,
   },
   tempoRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: Spacing.sm,
     marginTop: Spacing.xs,
   },
   tempo: {
-    fontSize: FontSize.sm,
+    ...Type.bodyBold,
     color: Colors.accent,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-  button: {
-    marginTop: Spacing.sm,
+    flexShrink: 1,
   },
   next: {
-    fontSize: FontSize.sm,
-    color: Colors.textMuted,
-    marginTop: Spacing.xs,
-    textAlign: 'center',
+    ...Type.small,
   },
 });

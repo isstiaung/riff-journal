@@ -70,17 +70,17 @@ test('celebrations pick the one thing worth saying', () => {
   assert.match(celebrationFor({ ...base, before: [], riff: today() }).title, /First riff/);
   // 7-day milestone
   const six = [1, 2, 3, 4, 5, 6].map((d) => on(addDays('2026-12-16', -d)));
-  assert.equal(celebrationFor({ ...base, before: six, riff: today() }).title, '🔥 7 days in a row');
+  assert.equal(celebrationFor({ ...base, before: six, riff: today() }).title, '7 days in a row');
   // new personal best (not a milestone number)
   const four = [1, 2, 3, 4, 5, 6, 7].map((d) => on(addDays('2026-12-16', -d)));
-  assert.match(celebrationFor({ ...base, storedLongest: 7, before: four, riff: today() }).title, /Day 8: new personal best/);
+  assert.match(celebrationFor({ ...base, storedLongest: 7, before: four, riff: today() }).title, /Day 8, a new personal best/);
   // second riff today
   assert.equal(celebrationFor({ ...base, before: [today(), ...six], riff: today() }).title, 'Another one');
   // comeback after a gap
   assert.match(celebrationFor({ ...base, storedLongest: 5, before: [on('2026-12-01')], riff: today() }).title, /Back at it/);
   // weekly goal reached on the 2nd day of the week with a goal of 2
   const goal = celebrationFor({ ...base, weeklyGoal: 2, storedLongest: 9, before: [on('2026-12-14'), on('2026-12-10')], riff: today() });
-  assert.equal(goal.title, 'Weekly goal done ✓');
+  assert.equal(goal.title, 'Weekly goal done');
 });
 
 test('celebrations compare tempo with the last time on the same exercise', () => {

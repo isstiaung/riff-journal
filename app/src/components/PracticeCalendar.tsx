@@ -1,7 +1,7 @@
 import { memo, useMemo } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { buildCalendar } from '../../../shared/calendar';
-import { Colors, FontSize, Spacing } from '../constants/theme';
+import { Colors, FontSize, Spacing, Fonts, Type } from '../constants/theme';
 import { formatCount } from '../utils/format';
 
 const CELL = 14;
@@ -80,16 +80,10 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   title: {
-    fontSize: FontSize.sm,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
+    ...Type.heading,
   },
   summary: {
-    fontSize: FontSize.sm,
-    color: Colors.textMuted,
-    fontVariant: ['tabular-nums'],
+    ...Type.small,
   },
   grid: {
     flexDirection: 'row',
@@ -116,6 +110,7 @@ const styles = StyleSheet.create({
     marginTop: Spacing.sm,
   },
   legendText: {
+    fontFamily: Fonts.body,
     fontSize: FontSize.xs,
     color: Colors.textMuted,
   },

@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, FlatList, SectionList, Pressable, ActivityIndic
 import { Ionicons } from '@expo/vector-icons';
 import { format, startOfWeek } from 'date-fns';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Colors, FontSize, Spacing, TAGS } from '../../src/constants/theme';
+import { Colors, Fonts, FontSize, Spacing, TAGS, Type } from '../../src/constants/theme';
 import type { Riff } from '../../src/services/metadata';
 import { useJournal } from '../../src/hooks/useJournal';
 import { useRiffPlayer } from '../../src/hooks/useRiffPlayer';
@@ -52,7 +52,8 @@ const RiffRow = memo(function RiffRow({
   const extraTags = riff.tags.length - MAX_VISIBLE_TAGS;
   const note = riff.note.trim();
   const exercise = findPrompt(riff.promptId)?.title;
-  const practiceLine = [exercise, typeof riff.bpm === 'number' ? `${riff.bpm} bpm` : null].filter(Boolean).join(' · ');
+  const bpmText = typeof riff.bpm === 'number' ? `${riff.bpm} bpm` : null;
+  const practiceLine = exercise && bpmText ? `${exercise} at ${bpmText}` : exercise ?? bpmText ?? '';
   return (
     <Pressable
       style={[styles.riffCard, (playback === 'playing' || playback === 'loading') && styles.riffCardActive]}
@@ -65,14 +66,14 @@ const RiffRow = memo(function RiffRow({
     >
       <View style={styles.riffHeader}>
         <Text style={styles.riffDate} numberOfLines={1}>
-          {formatRiffDate(riff.recordedAt, 'EEE, MMM d · h:mm a')}
+          {formatRiffDate(riff.recordedAt, 'EEE, MMM d, h:mm a')}
         </Text>
         <View style={styles.playPill}>
           <View style={styles.playIcon}>
             {playback === 'loading' ? (
               <ActivityIndicator size="small" color={Colors.accent} />
             ) : (
-              <Ionicons name={playback === 'playing' ? 'stop' : 'play'} size={14} color={Colors.accent} />
+              <Ionicons name={playback === 'playing' ? 'stop' : 'play'} size={18} color={Colors.accent} />
             )}
           </View>
           <Text style={styles.riffDuration}>{formatDuration(riff.durationSeconds)}</Text>
@@ -211,26 +212,21 @@ const styles = StyleSheet.create({
     marginTop: Spacing.xs,
   },
   practiceLine: {
+    ...Type.smallBold,
     flexShrink: 1,
-    fontSize: FontSize.sm,
     color: Colors.accent,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
   },
   container: {
     flex: 1,
     backgroundColor: Colors.background,
   },
   title: {
-    fontSize: FontSize.xl,
-    fontWeight: '700',
-    color: Colors.text,
+    ...Type.title,
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.lg,
   },
   statusText: {
-    fontSize: FontSize.xs,
-    color: Colors.textMuted,
+    ...Type.caption,
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.xs,
   },
@@ -248,20 +244,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 20,
     backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
     maxWidth: 240,
+    overflow: 'hidden',
   },
   filterChipActive: {
-    backgroundColor: Colors.accentDim,
-    borderColor: Colors.accent,
+    backgroundColor: Colors.accent,
   },
   filterChipText: {
+    fontFamily: Fonts.body,
     fontSize: FontSize.sm,
     color: Colors.textSecondary,
   },
   filterChipTextActive: {
-    color: Colors.white,
+    fontFamily: Fonts.bodyBold,
+    color: Colors.onAccent,
   },
   emptyState: {
     flex: 1,
@@ -270,38 +266,33 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.xl,
   },
   emptyText: {
-    fontSize: FontSize.md,
+    ...Type.body,
     color: Colors.textMuted,
     textAlign: 'center',
-    lineHeight: 22,
   },
   listContent: {
-    paddingHorizontal: Spacing.lg,
     paddingBottom: Spacing.xxl,
   },
   weekLabel: {
-    fontSize: FontSize.sm,
-    fontWeight: '700',
-    color: Colors.textMuted,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
+    ...Type.heading,
+    color: Colors.textSecondary,
+    paddingHorizontal: Spacing.lg,
     marginTop: Spacing.lg,
-    marginBottom: Spacing.sm,
     paddingBottom: Spacing.xs,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.cardBorder,
   },
+  // Rows, not cards: a hairline between riffs, the playing one marked with an amber edge
   riffCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 12,
-    padding: Spacing.md,
-    marginBottom: Spacing.sm,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.line,
+    borderLeftWidth: 3,
+    borderLeftColor: 'transparent',
     overflow: 'hidden',
   },
   riffCardActive: {
-    borderColor: Colors.accent,
+    borderLeftColor: Colors.accent,
+    backgroundColor: Colors.surface,
   },
   riffHeader: {
     flexDirection: 'row',
@@ -310,11 +301,9 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   riffDate: {
+    ...Type.bodyBold,
     flex: 1,
     minWidth: 0,
-    fontSize: FontSize.sm,
-    color: Colors.text,
-    fontWeight: '500',
   },
   playPill: {
     flexDirection: 'row',
@@ -323,26 +312,25 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   playIcon: {
-    width: 20,
-    height: 20,
+    width: 24,
+    height: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
   riffDuration: {
-    fontSize: FontSize.sm,
+    fontFamily: Fonts.display,
+    fontSize: 22,
     color: Colors.accent,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-    minWidth: 36,
+    minWidth: 40,
     textAlign: 'right',
   },
   pendingLabel: {
-    fontSize: FontSize.xs,
+    ...Type.caption,
     color: Colors.accent,
     marginTop: Spacing.xs,
   },
   errorLabel: {
-    fontSize: FontSize.xs,
+    ...Type.caption,
     color: Colors.error,
     marginTop: Spacing.xs,
   },
@@ -356,18 +344,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.sm,
     paddingVertical: 2,
     borderRadius: 10,
-    backgroundColor: Colors.surfaceLight,
+    backgroundColor: Colors.surface,
     maxWidth: '100%',
   },
   riffTagText: {
-    fontSize: FontSize.xs,
+    ...Type.caption,
     color: Colors.textSecondary,
   },
   riffNote: {
-    fontSize: FontSize.sm,
-    color: Colors.textSecondary,
-    fontStyle: 'italic',
+    ...Type.small,
+    fontFamily: Fonts.bodyItalic,
     marginTop: Spacing.sm,
-    lineHeight: 20,
   },
 });

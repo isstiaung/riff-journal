@@ -83,7 +83,8 @@ export function riffCardHtml(riff) {
   const date = formatDate(riff.recordedAt);
   const duration = formatDuration(riff.durationSeconds);
   const exercise = findPrompt(riff.promptId)?.title;
-  const practice = [exercise, Number.isInteger(riff.bpm) ? `${riff.bpm} bpm` : null].filter(Boolean).join(' · ');
+  const bpmText = Number.isInteger(riff.bpm) ? `${riff.bpm} bpm` : null;
+  const practice = exercise && bpmText ? `${exercise} at ${bpmText}` : exercise ?? bpmText ?? '';
   return `
     <article class="riff-card">
       <div class="riff-header">

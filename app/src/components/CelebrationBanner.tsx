@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { Text, StyleSheet, Pressable } from 'react-native';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, FontSize, Motion, Spacing } from '../constants/theme';
+import { Colors, Motion, Spacing, Type } from '../constants/theme';
 import type { Celebration } from '../utils/celebration';
 
 // The moment after a save, over the top of Home (absolutely positioned, so nothing moves).
@@ -54,13 +54,13 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   title: {
-    fontSize: FontSize.lg,
-    fontWeight: '800',
+    ...Type.heading,
+    fontSize: 28,
+    lineHeight: 30,
     color: Colors.onAccent,
   },
   detail: {
-    fontSize: FontSize.sm,
+    ...Type.body,
     color: Colors.onAccent,
-    lineHeight: 20,
   },
 });

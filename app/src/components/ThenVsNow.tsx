@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ThenAndNow } from '../../../shared/compare';
 import type { Riff } from '../services/metadata';
 import type { RiffPlayback } from '../state/playbackMachine';
-import { Colors, FontSize, Spacing } from '../constants/theme';
+import { Colors, Spacing, Type } from '../constants/theme';
 import { formatRiffDate } from '../utils/dates';
 import { formatDuration, plural } from '../utils/format';
 import { getTodayIST, toISTDay } from '../utils/streaks';
@@ -46,7 +46,7 @@ function Side({ label, riff, status, onPress }: { label: string; riff: Riff; sta
         <Text style={styles.sideLabel}>{label}</Text>
         {/* A failed load says so in place of the date, so the card never needs a spare error line. */}
         <Text style={[styles.sideMeta, status === 'failed' && styles.sideMetaError]} numberOfLines={1}>
-          {status === 'failed' ? 'Couldn’t play · tap to retry' : `${dayLabel(riff)} · ${formatDuration(riff.durationSeconds)}`}
+          {status === 'failed' ? 'Couldn’t play. Tap to retry' : `${dayLabel(riff)}, ${formatDuration(riff.durationSeconds)}`}
         </Text>
       </View>
     </Pressable>
@@ -59,37 +59,30 @@ export default function ThenVsNow({ pair, statusOf, onPlay, bothActive, onPlayBo
   const nowStatus = statusOf(pair.now.id);
 
   return (
-    <View style={styles.card}>
-      <Text style={styles.title}>Then vs now</Text>
-      <Text style={styles.subtitle}>Hear {plural(pair.daysApart, 'day', 'days')} of practice</Text>
+    <View style={styles.section}>
+      <Text style={styles.title}>Then and now</Text>
+      <Text style={styles.subtitle}>{plural(pair.daysApart, 'day', 'days')} apart. Hear what changed.</Text>
       <View style={styles.sides}>
         <Side label="Then" riff={pair.then} status={thenStatus} onPress={() => onPlay(pair.then)} />
         <Side label="Now" riff={pair.now} status={nowStatus} onPress={() => onPlay(pair.now)} />
       </View>
-      <Button label={bothActive ? 'Stop' : 'Play then → now'} onPress={onPlayBoth} variant="secondary" />
+      <Button label={bothActive ? 'Stop' : 'Play both in order'} onPress={onPlayBoth} variant="secondary" />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
+  section: {
     alignSelf: 'stretch',
-    backgroundColor: Colors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    padding: Spacing.md,
     gap: Spacing.sm,
   },
   title: {
-    fontSize: FontSize.md,
-    fontWeight: '700',
-    color: Colors.text,
+    ...Type.heading,
   },
   subtitle: {
-    fontSize: FontSize.sm,
-    color: Colors.textSecondary,
+    ...Type.small,
     marginTop: -Spacing.xs,
+    marginBottom: Spacing.xs,
   },
   sides: {
     flexDirection: 'row',
@@ -100,10 +93,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    minHeight: 56,
-    paddingHorizontal: Spacing.sm,
-    borderRadius: 12,
-    backgroundColor: Colors.surfaceLight,
+    minHeight: 72,
+    paddingHorizontal: Spacing.md,
+    borderRadius: 14,
+    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: 'transparent',
     overflow: 'hidden',
@@ -122,14 +115,13 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   sideLabel: {
-    fontSize: FontSize.sm,
-    fontWeight: '700',
-    color: Colors.text,
+    ...Type.heading,
+    fontSize: 22,
+    lineHeight: 24,
   },
   sideMeta: {
-    fontSize: FontSize.xs,
+    ...Type.caption,
     color: Colors.textSecondary,
-    fontVariant: ['tabular-nums'],
   },
   sideMetaError: {
     color: Colors.error,

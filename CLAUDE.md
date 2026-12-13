@@ -86,13 +86,13 @@ The motivation loop, built for getting back into playing: Home always says what 
 ## App Screens
 
 ### 1. Home Screen
-- Current streak counter displayed prominently
+- Current streak (flame + big number, best streak beside it)
 - **This week**: Monday-first dots for the IST week (today ringed, recorded days ticked) and the weekly goal (`shared/calendar.ts` `weekProgress`)
 - **Today's practice** card: exercise, how to play it, suggested tempo ("68 bpm · last time 64"), "Practice with count-in"; once done, "Tomorrow: …"
 - Stats row: best streak, total riffs, total time played
 - **Practice calendar**: GitHub-style grid of IST days (`shared/calendar.ts`), as many weeks as fit the screen
-- **Then vs now** card: your newest riff next to the one closest to 30 days earlier (at least 7 days apart, `shared/compare.ts`); tap either side, or "Play then → now" to hear both in a row. Before that exists, a hint card
-- Large circular **Record** button pinned at the bottom (haptic on touch-down), with a fixed-height upload-status line under it
+- **Then and now**: your newest riff next to the one closest to 30 days earlier (at least 7 days apart, `shared/compare.ts`); tap either side, or "Play then → now" to hear both in a row. Before that exists, a hint card
+- Pinned at the bottom: **Practice** (main, amber) and a smaller **Record** for anything else (haptic on touch-down), with a fixed-height upload-status line under them
 - After a save, a banner over the top of Home for 5 s (absolutely positioned, so nothing moves)
 - Bottom nav: Home | Timeline | Settings
 
@@ -385,6 +385,16 @@ riff-journal/
 - Web app recording (recording only happens on the Android app)
 
 ## Design Notes
+
+**App visual system (Dec 2026 redesign)**: "rosewood and pearl". Warm dark fretboard brown (`#17120F`), pearl
+text (`#F2EADC`), amber (`#E8912D`) only for the one thing to do. Two faces embedded at build time (app.json,
+expo-font plugin): **Big Shoulders Display** for numbers and titles (condensed, readable at 120pt across a room)
+and **Atkinson Hyperlegible Next** for everything you read. Use `Type`/`Fonts` from `theme.ts`, never
+`fontWeight` (on Android a custom family is chosen per weight). Hairline dividers instead of cards, sentence
+case, no all-caps labels, no "·"-joined meta strings, Ionicons as the only icon set. Home has one main action
+(Practice) pinned with a smaller Record beside it; the practice screen is read from a metre away (huge tempo,
+four inlay dots for the beat, full-width Start/Stop). The web listener still uses the earlier look.
+
 
 - Both Android app and web app share the same dark theme — dark background, muted accent color (amber or warm orange works well for a music app)
 - The Record button should feel like pressing a physical button — haptic feedback on tap

@@ -80,23 +80,23 @@ export function celebrationFor({
   const withTempo = (text: string) => (tempo ? `${tempo} ${text}` : text);
 
   if (before.length === 0) {
-    return { title: 'First riff in the journal 🎸', detail: tempo ?? 'Welcome back to the guitar. See you tomorrow.' };
+    return { title: 'First riff in the journal', detail: tempo ?? 'Welcome back to the guitar. See you tomorrow.' };
   }
   if (is.currentStreak === was.currentStreak && was.lastRecordedDate === today) {
     return { title: 'Another one', detail: withTempo(`${plural(todayCount, 'riff', 'riffs')} today.`) };
   }
   const reached = milestone(is.currentStreak);
   if (reached) {
-    return { title: `🔥 ${is.currentStreak} days in a row`, detail: withTempo(reached) };
+    return { title: `${is.currentStreak} days in a row`, detail: withTempo(reached) };
   }
   if (is.currentStreak > was.longestStreak && was.longestStreak > 0) {
-    return { title: `🔥 Day ${is.currentStreak}: new personal best`, detail: withTempo(`Your longest streak yet.`) };
+    return { title: `Day ${is.currentStreak}, a new personal best`, detail: withTempo(`Your longest streak yet.`) };
   }
   if (weekBefore < weeklyGoal && weekAfter >= weeklyGoal) {
-    return { title: 'Weekly goal done ✓', detail: withTempo(`${weekAfter} of ${weeklyGoal} days this week.`) };
+    return { title: 'Weekly goal done', detail: withTempo(`${weekAfter} of ${weeklyGoal} days this week.`) };
   }
   if (was.currentStreak === 0) {
-    return { title: 'Back at it 🎸', detail: withTempo('Day 1 of a new streak.') };
+    return { title: 'Back at it', detail: withTempo('Day 1 of a new streak.') };
   }
-  return { title: `🔥 Day ${is.currentStreak}`, detail: tempo ?? 'See you tomorrow.' };
+  return { title: `Day ${is.currentStreak} in a row`, detail: tempo ?? 'See you tomorrow.' };
 }

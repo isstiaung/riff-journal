@@ -15,7 +15,7 @@ import DateTimePicker, { DateTimePickerAndroid, DateTimePickerEvent } from '@rea
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Colors, FontSize, Spacing } from '../../src/constants/theme';
+import { Colors, FontSize, Spacing, Fonts } from '../../src/constants/theme';
 import { checkApiConnection } from '../../src/services/api';
 import { fetchMetadata } from '../../src/services/metadata';
 import {
@@ -290,8 +290,9 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.xxl,
   },
   title: {
-    fontSize: FontSize.xl,
-    fontWeight: '700',
+    fontFamily: Fonts.displayBold,
+    fontSize: 36,
+    lineHeight: 38,
     color: Colors.text,
     marginBottom: Spacing.lg,
   },
@@ -300,16 +301,14 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     borderRadius: 12,
     padding: Spacing.md,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
   },
   settingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
     paddingVertical: Spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.cardBorder,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.line,
   },
   settingRowLast: {
     borderBottomWidth: 0,
@@ -319,10 +318,12 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   settingLabel: {
+    fontFamily: Fonts.body,
     fontSize: FontSize.md,
     color: Colors.text,
   },
   settingHint: {
+    fontFamily: Fonts.body,
     fontSize: FontSize.xs,
     color: Colors.textMuted,
     lineHeight: 16,
@@ -345,8 +346,8 @@ const styles = StyleSheet.create({
     color: Colors.surfaceLight,
   },
   stepValue: {
+    fontFamily: Fonts.bodyBold,
     fontSize: FontSize.lg,
-    fontWeight: '700',
     color: Colors.text,
     minWidth: 24,
     textAlign: 'center',
@@ -359,8 +360,9 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
   },
   sectionTitle: {
-    fontSize: FontSize.md,
-    fontWeight: '700',
+    fontFamily: Fonts.displayBold,
+    fontSize: 24,
+    lineHeight: 28,
     color: Colors.text,
     marginBottom: Spacing.sm,
   },
@@ -381,15 +383,17 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   timeButtonLabel: {
+    fontFamily: Fonts.body,
     fontSize: FontSize.md,
     color: Colors.textSecondary,
   },
   timeButtonValue: {
+    fontFamily: Fonts.bodyBold,
     fontSize: FontSize.lg,
-    fontWeight: '700',
     color: Colors.accent,
   },
   reminderSummary: {
+    fontFamily: Fonts.body,
     minHeight: 40, // two lines reserved, so the summary changing never moves the sections below
     fontSize: FontSize.sm,
     color: Colors.textSecondary,
@@ -405,8 +409,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   exportBtnText: {
+    fontFamily: Fonts.bodyBold,
     color: Colors.accent,
-    fontWeight: '600',
     fontSize: FontSize.md,
   },
   statusRow: {
@@ -420,21 +424,24 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   statusText: {
+    fontFamily: Fonts.body,
     fontVariant: ['tabular-nums'],
     fontSize: FontSize.md,
     color: Colors.text,
     flex: 1,
   },
   retryText: {
+    fontFamily: Fonts.bodyBold,
     color: Colors.accent,
-    fontWeight: '600',
     fontSize: FontSize.sm,
   },
   aboutText: {
+    fontFamily: Fonts.body,
     fontSize: FontSize.md,
     color: Colors.text,
   },
   aboutTextSmall: {
+    fontFamily: Fonts.body,
     fontSize: FontSize.sm,
     color: Colors.textMuted,
     marginTop: Spacing.xs,

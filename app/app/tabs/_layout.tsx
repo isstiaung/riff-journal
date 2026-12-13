@@ -1,7 +1,7 @@
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, FontSize } from '../../src/constants/theme';
+import { Colors, FontSize, Fonts } from '../../src/constants/theme';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -21,8 +21,8 @@ export default function TabLayout() {
       screenOptions={{
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: Colors.surface,
-          borderTopColor: Colors.cardBorder,
+          backgroundColor: Colors.background,
+          borderTopColor: Colors.line,
           borderTopWidth: 1,
           height: 60 + bottomPadding,
           paddingBottom: bottomPadding,
@@ -32,7 +32,7 @@ export default function TabLayout() {
         tabBarInactiveTintColor: Colors.textMuted,
         tabBarLabelStyle: {
           fontSize: FontSize.xs,
-          fontWeight: '600',
+          fontFamily: Fonts.bodyBold,
         },
       }}
     >

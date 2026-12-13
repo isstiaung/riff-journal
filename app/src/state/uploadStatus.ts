@@ -33,18 +33,18 @@ function riffCount(n: number): string {
 export function describeUploadStatus(status: UploadStatus, { tappable = true }: { tappable?: boolean } = {}): string {
   if (!tappable) {
     if (status.kind === 'waiting') return `${riffCount(status.count)} waiting to upload`;
-    if (status.kind === 'rejected') return `${riffCount(status.count)} couldn't upload · details on Home`;
+    if (status.kind === 'rejected') return `${riffCount(status.count)} couldn't upload. Details on Home`;
   }
   switch (status.kind) {
     case 'synced':
       return '';
     case 'offline':
-      return 'Offline · showing your last synced data';
+      return 'Offline. Showing your last synced data';
     case 'uploading':
       return `Uploading ${riffCount(status.count)}…`;
     case 'waiting':
-      return `${riffCount(status.count)} waiting to upload · Tap to retry`;
+      return `${riffCount(status.count)} waiting to upload. Tap to retry`;
     case 'rejected':
-      return `${riffCount(status.count)} couldn't upload · Tap for details`;
+      return `${riffCount(status.count)} couldn't upload. Tap for details`;
   }
 }

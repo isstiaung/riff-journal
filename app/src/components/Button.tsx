@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
+import * as Haptics from 'expo-haptics';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, Easing } from 'react-native-reanimated';
-import { Colors, FontSize, Motion, Spacing } from '../constants/theme';
+import { Colors, FontSize, Fonts, Motion, Spacing } from '../constants/theme';
 
 type Variant = 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost';
 
@@ -9,7 +10,8 @@ interface Props {
   label: string;
   onPress: () => void;
   variant?: Variant;
-  size?: 'medium' | 'large';
+  /** hero: the one main action on a screen (Home footer, Start, Stop) */
+  size?: 'medium' | 'large' | 'hero';
   disabled?: boolean;
   /** Shows a spinner in place of the label without changing the button's size. */
   loading?: boolean;
@@ -44,6 +46,8 @@ export default function Button({ label, onPress, variant = 'primary', size = 'me
   const inactive = disabled || loading;
 
   const pressIn = () => {
+    // The main action feels like a physical button: haptic on touch-down, not on release.
+    if (size === 'hero') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     if (!reduceMotion) scale.value = withTiming(Motion.pressScale, { duration: Motion.pressMs, easing: Easing.bezier(...Motion.easeOut) });
   };
   const pressOut = () => {
@@ -55,6 +59,7 @@ export default function Button({ label, onPress, variant = 'primary', size = 'me
       style={[
         styles.base,
         size === 'large' && styles.large,
+        size === 'hero' && styles.hero,
         { backgroundColor: BACKGROUND[variant] },
         variant === 'outline' && styles.outline,
         variant === 'secondary' && styles.secondary,
@@ -69,7 +74,7 @@ export default function Button({ label, onPress, variant = 'primary', size = 'me
         onPressOut={pressOut}
         disabled={inactive}
         android_ripple={{ color: Colors.ripple }}
-        style={[styles.pressable, size === 'large' && styles.pressableLarge]}
+        style={[styles.pressable, size === 'large' && styles.pressableLarge, size === 'hero' && styles.pressableHero]}
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityHint={accessibilityHint}
@@ -78,7 +83,7 @@ export default function Button({ label, onPress, variant = 'primary', size = 'me
         {/* The label keeps its space while loading, so the button never changes size. */}
         <View style={[styles.content, loading && styles.invisible]}>
           {icon}
-          <Text style={[styles.label, size === 'large' && styles.labelLarge, { color: FOREGROUND[variant] }]} numberOfLines={1}>
+          <Text style={[styles.label, size === 'large' && styles.labelLarge, size === 'hero' && styles.labelHero, { color: FOREGROUND[variant] }]} numberOfLines={1}>
             {label}
           </Text>
         </View>
@@ -95,6 +100,9 @@ const styles = StyleSheet.create({
   },
   large: {
     borderRadius: 18,
+  },
+  hero: {
+    borderRadius: 20,
   },
   outline: {
     borderWidth: 1,
@@ -117,6 +125,10 @@ const styles = StyleSheet.create({
     minHeight: 56,
     paddingHorizontal: Spacing.xl,
   },
+  pressableHero: {
+    minHeight: 64,
+    paddingHorizontal: Spacing.lg,
+  },
   content: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -126,10 +138,13 @@ const styles = StyleSheet.create({
     opacity: 0,
   },
   label: {
+    fontFamily: Fonts.bodyBold,
     fontSize: FontSize.md,
-    fontWeight: '700',
   },
   labelLarge: {
-    fontSize: FontSize.lg,
+    fontSize: 18,
+  },
+  labelHero: {
+    fontSize: 19,
   },
 });

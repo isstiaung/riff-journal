@@ -13,6 +13,7 @@ import {
   Platform,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -23,7 +24,7 @@ import {
   getRecordingPermissionsAsync,
   requestRecordingPermissionsAsync,
 } from 'expo-audio';
-import { Colors, FontSize, Spacing, TAGS } from '../src/constants/theme';
+import { Colors, Fonts, FontSize, Spacing, TAGS, Type } from '../src/constants/theme';
 import { MAX_RECORDING_SECONDS, MIN_RECORDING_SECONDS, S3_RIFFS_PREFIX } from '../src/constants/config';
 import { RECORDING_OPTIONS, enterRecordingMode, enterPlaybackMode } from '../src/services/audio';
 import { Riff } from '../src/services/metadata';
@@ -47,7 +48,6 @@ import {
   recordReducer,
   type RecordNotice,
 } from '../src/state/recordMachine';
-import ProgressRing from '../src/components/ProgressRing';
 import Button from '../src/components/Button';
 
 function generateId(): string {
@@ -64,7 +64,7 @@ const MAX_BPM = 200;
 const BPM_STEP = 2;
 
 const TITLES = {
-  starting: 'Getting ready…',
+  starting: 'Getting ready',
   countIn: 'Count-in',
   recording: 'Recording',
   stopping: 'Recording',
@@ -372,6 +372,8 @@ export default function RecordScreen() {
   const elapsed = state.kind === 'recording' ? recorderState.durationMillis : 0;
   const remainingSecs = Math.max(0, Math.ceil((MAX_RECORDING_MS - elapsed) / 1000));
   const customSelected = selectedTags.filter((t) => !(TAGS as readonly string[]).includes(t));
+  const showExercise = prompt && (capturing || state.kind === 'idle');
+  const startLabel = state.kind === 'idle' && state.notice ? 'Try again' : bpm !== null ? 'Start with count-in' : prompt ? 'Start recording' : 'Record';
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
@@ -381,138 +383,119 @@ export default function RecordScreen() {
           style={[styles.closeButton, state.kind === 'saving' && styles.hidden]}
           disabled={state.kind === 'saving'}
           hitSlop={8}
+          android_ripple={{ color: Colors.ripple, borderless: true }}
           accessibilityRole="button"
           accessibilityLabel={state.kind === 'review' ? 'Discard take' : 'Close'}
         >
-          <Text style={styles.closeText}>✕</Text>
+          <Ionicons name="close" size={26} color={Colors.text} />
         </Pressable>
         <Text style={styles.headerTitle} numberOfLines={1}>
-          {prompt && state.kind === 'idle' && !state.notice ? "Today's practice" : TITLES[state.kind]}
+          {prompt && ready ? "Today's practice" : TITLES[state.kind]}
         </Text>
         <View style={styles.headerSpacer} />
       </View>
 
       {(capturing || state.kind === 'idle') && (
-        <ScrollView style={styles.flex} contentContainerStyle={styles.recordingArea} bounces={false}>
-          {prompt && (
-            <View style={styles.exercise}>
-              <Text style={styles.exerciseTitle}>{prompt.title}</Text>
-              <Text style={styles.exerciseHow}>{prompt.how}</Text>
-            </View>
-          )}
-          <ProgressRing
-            size={200}
-            strokeWidth={8}
-            progress={elapsed / MAX_RECORDING_MS}
-            color={Colors.recording}
-            trackColor={Colors.surfaceLight}
-          >
-            {state.kind === 'countIn' ? (
-              <>
-                <Text style={[styles.timerText, styles.countText]}>{state.beat}</Text>
-                <Text style={styles.timerUnit}>get ready</Text>
-              </>
-            ) : (
-              <>
-                <Text style={styles.timerText}>{state.kind === 'recording' ? remainingSecs : MAX_RECORDING_SECONDS}</Text>
-                <Text style={styles.timerUnit}>sec left</Text>
-              </>
-            )}
-          </ProgressRing>
-
-          {bpm !== null && !ready && (
-            <View style={styles.beatRow} accessible accessibilityLabel={`${bpm} beats per minute`}>
-              {Array.from({ length: BEATS_PER_BAR }, (_, i) => (
-                <View key={i} style={[styles.beatDot, i === 0 && styles.beatDotAccent, pulse === i && styles.beatDotOn]} />
-              ))}
-              <Text style={styles.beatLabel}>{bpm} bpm</Text>
-            </View>
-          )}
-
-          {/* Fixed-height slot: bars while recording, a hint or problem otherwise */}
-          <View style={styles.middleSlot}>
-            {ready && bpm !== null ? (
-              <View style={styles.tempo}>
-                <View style={styles.stepper}>
-                  <Pressable
-                    style={styles.stepButton}
-                    onPress={() => changeBpm(-BPM_STEP)}
-                    android_ripple={{ color: Colors.ripple, borderless: true }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Slower"
-                    hitSlop={6}
-                  >
-                    <Text style={styles.stepText}>−</Text>
-                  </Pressable>
-                  <Text style={styles.tempoValue}>{bpm}</Text>
-                  <Pressable
-                    style={styles.stepButton}
-                    onPress={() => changeBpm(BPM_STEP)}
-                    android_ripple={{ color: Colors.ripple, borderless: true }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Faster"
-                    hitSlop={6}
-                  >
-                    <Text style={styles.stepText}>+</Text>
-                  </Pressable>
-                </View>
-                <Text style={styles.tempoHint} numberOfLines={1}>
-                  {lastTempo ?? 'Slow and clean beats fast and messy'}
+        <>
+          <ScrollView style={styles.flex} contentContainerStyle={styles.stage} bounces={false}>
+            {showExercise && (
+              <View style={styles.exercise}>
+                <Text style={styles.exerciseTitle}>{prompt.title}</Text>
+                <Text style={styles.exerciseHow} numberOfLines={capturing ? 3 : undefined}>
+                  {prompt.how}
                 </Text>
               </View>
-            ) : state.kind === 'idle' ? (
-              <Text style={[styles.notice, state.notice && styles.noticeProblem]}>{noticeText(state.notice, bpm !== null)}</Text>
-            ) : (
-              <View style={styles.waveform}>
-                {Array.from({ length: WAVE_BARS }, (_, i) => {
-                  const level = levels[i - (WAVE_BARS - levels.length)];
-                  // Metering is in dB: about -60 (quiet) to 0 (loudest)
-                  const normalized = level === undefined ? 0 : Math.min(1, Math.max(0, (level + 60) / 60));
-                  return <View key={i} style={[styles.waveBar, { height: Math.max(4, normalized * 60) }, level === undefined && styles.waveBarEmpty]} />;
-                })}
-              </View>
             )}
-          </View>
 
-          {state.kind === 'idle' ? (
-            <View style={styles.idleActions}>
-              <Button
-                label={state.notice ? 'Try again' : bpm !== null ? 'Start · count-in' : prompt ? 'Start recording' : 'Record'}
-                onPress={retry}
-                variant="primary"
-                size="large"
-                style={styles.actionButton}
-              />
-              {state.notice?.kind === 'permissionDenied' && (
-                <Button label="Open Android settings" onPress={() => Linking.openSettings()} variant="ghost" />
+            <View style={styles.centre}>
+              {ready && bpm !== null ? (
+                // Tempo, set before starting
+                <View style={styles.tempo}>
+                  <View style={styles.stepper}>
+                    <StepButton icon="remove" label="Slower" onPress={() => changeBpm(-BPM_STEP)} />
+                    <View style={styles.tempoNumber} accessible accessibilityLabel={`${bpm} beats per minute`}>
+                      <Text style={styles.giant}>{bpm}</Text>
+                      <Text style={styles.unit}>bpm</Text>
+                    </View>
+                    <StepButton icon="add" label="Faster" onPress={() => changeBpm(BPM_STEP)} />
+                  </View>
+                  <Text style={styles.tempoHint}>{lastTempo ?? 'Slow and clean beats fast and messy.'}</Text>
+                </View>
+              ) : state.kind === 'idle' ? (
+                <View style={styles.noticeBox}>
+                  <Text style={[styles.notice, state.notice && styles.noticeProblem]}>{noticeText(state.notice, bpm !== null)}</Text>
+                  {state.notice?.kind === 'permissionDenied' && (
+                    <Button label="Open Android settings" onPress={() => Linking.openSettings()} variant="ghost" />
+                  )}
+                </View>
+              ) : bpm !== null ? (
+                // Count-in and a metronome take: the beat, big enough to see from the music stand
+                <View style={styles.beatBlock}>
+                  {state.kind === 'countIn' ? (
+                    <Text style={[styles.giant, styles.countNumber]}>{state.beat}</Text>
+                  ) : (
+                    <Text style={styles.bigSeconds}>{remainingSecs}s</Text>
+                  )}
+                  <Inlays pulse={pulse} />
+                  <Text style={styles.unit}>{state.kind === 'countIn' ? 'Get ready' : `${bpm} bpm`}</Text>
+                </View>
+              ) : (
+                // A free take: time is what matters
+                <View style={styles.beatBlock}>
+                  <Text style={styles.giant}>{state.kind === 'recording' ? remainingSecs : MAX_RECORDING_SECONDS}</Text>
+                  <Text style={styles.unit}>seconds left</Text>
+                </View>
               )}
             </View>
-          ) : (
-            <Button
-              label="Stop"
-              onPress={stopRecording}
-              variant="danger"
-              size="large"
-              disabled={state.kind !== 'recording'}
-              style={styles.actionButton}
-              accessibilityHint="Stops recording and lets you review the take"
-            />
-          )}
-        </ScrollView>
+
+            {capturing && (
+              <View style={styles.meter}>
+                <View style={styles.waveform}>
+                  {Array.from({ length: WAVE_BARS }, (_, i) => {
+                    const level = levels[i - (WAVE_BARS - levels.length)];
+                    // Metering is in dB: about -60 (quiet) to 0 (loudest)
+                    const normalized = level === undefined ? 0 : Math.min(1, Math.max(0, (level + 60) / 60));
+                    return <View key={i} style={[styles.waveBar, { height: Math.max(4, normalized * 48) }, level === undefined && styles.waveBarEmpty]} />;
+                  })}
+                </View>
+                <View style={styles.progressTrack}>
+                  <View style={[styles.progressFill, { width: `${Math.min(100, (elapsed / MAX_RECORDING_MS) * 100)}%` }]} />
+                </View>
+              </View>
+            )}
+          </ScrollView>
+
+          <View style={styles.footerSingle}>
+            {state.kind === 'idle' ? (
+              <Button label={startLabel} onPress={retry} variant="primary" size="hero" />
+            ) : (
+              <Button
+                label="Stop"
+                icon={<Ionicons name="stop" size={20} color={Colors.white} />}
+                onPress={stopRecording}
+                variant="danger"
+                size="hero"
+                disabled={state.kind !== 'recording'}
+                accessibilityHint="Stops recording and lets you review the take"
+              />
+            )}
+          </View>
+        </>
       )}
 
       {reviewUri && (
         <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <ScrollView style={styles.flex} contentContainerStyle={styles.reviewContent} keyboardShouldPersistTaps="handled">
+            {prompt && <Text style={styles.reviewExercise}>{bpm ? `${prompt.title}, ${bpm} bpm` : prompt.title}</Text>}
             <Button
-              label={`${playerStatus.playing ? '■ Stop' : '▶ Play take'} · ${formatDuration(Math.round((state.kind === 'review' || state.kind === 'saving' ? state.durationMs : 0) / 1000))}`}
+              label={`${playerStatus.playing ? 'Stop' : 'Play take'}, ${formatDuration(Math.round((state.kind === 'review' || state.kind === 'saving' ? state.durationMs : 0) / 1000))}`}
+              icon={<Ionicons name={playerStatus.playing ? 'stop' : 'play'} size={20} color={Colors.accent} />}
               onPress={handlePlayback}
               variant="outline"
               size="large"
-              style={styles.playButton}
             />
 
-            <Text style={styles.sectionLabel}>Tags · optional</Text>
+            <Text style={styles.sectionLabel}>Tags, if you like</Text>
             <View style={styles.tagGrid}>
               {[...TAGS, ...customSelected].map((tag) => {
                 const selected = selectedTags.includes(tag);
@@ -521,6 +504,7 @@ export default function RecordScreen() {
                     key={tag}
                     style={[styles.tagChip, selected && styles.tagChipSelected]}
                     onPress={() => toggleTag(tag)}
+                    android_ripple={{ color: Colors.ripple }}
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: selected }}
                   >
@@ -544,10 +528,10 @@ export default function RecordScreen() {
               maxLength={40}
             />
 
-            <Text style={styles.sectionLabel}>Note · optional</Text>
+            <Text style={styles.sectionLabel}>A note to future you</Text>
             <TextInput
               style={styles.input}
-              placeholder="e.g. Working on Em to C transition"
+              placeholder="e.g. The C to G change still buzzes"
               placeholderTextColor={Colors.textMuted}
               value={note}
               onChangeText={setNote}
@@ -557,21 +541,42 @@ export default function RecordScreen() {
           </ScrollView>
 
           <View style={styles.footer}>
-            <Button label="Discard" onPress={handleClose} variant="secondary" size="large" style={styles.discard} disabled={state.kind === 'saving'} />
-            <Button
-              label="Save riff"
-              onPress={handleSave}
-              variant="primary"
-              size="large"
-              style={styles.save}
-              loading={state.kind === 'saving'}
-            />
+            <Button label="Discard" onPress={handleClose} variant="secondary" size="hero" style={styles.discard} disabled={state.kind === 'saving'} />
+            <Button label="Save riff" onPress={handleSave} variant="primary" size="hero" style={styles.save} loading={state.kind === 'saving'} />
           </View>
         </KeyboardAvoidingView>
       )}
     </SafeAreaView>
   );
 }
+
+function StepButton({ icon, label, onPress }: { icon: 'add' | 'remove'; label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      style={styles.stepButton}
+      onPress={onPress}
+      android_ripple={{ color: Colors.ripple, borderless: true }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={8}
+    >
+      <Ionicons name={icon} size={32} color={Colors.text} />
+    </Pressable>
+  );
+}
+
+/** The beat as four fret inlays. Beat 1 is the larger one; the current beat lights up. */
+function Inlays({ pulse }: { pulse: number }) {
+  return (
+    <View style={styles.inlays} importantForAccessibility="no-hide-descendants">
+      {Array.from({ length: BEATS_PER_BAR }, (_, i) => (
+        <View key={i} style={[styles.inlay, i === 0 && styles.inlayOne, pulse === i && styles.inlayOn]} />
+      ))}
+    </View>
+  );
+}
+
+const INLAY = 44;
 
 const styles = StyleSheet.create({
   container: {
@@ -584,149 +589,140 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
     gap: Spacing.sm,
   },
   closeButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: Colors.surface,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     justifyContent: 'center',
     alignItems: 'center',
   },
   headerSpacer: {
-    width: 44,
+    width: 48,
   },
   hidden: {
     opacity: 0,
   },
-  closeText: {
-    fontSize: FontSize.lg,
-    color: Colors.text,
-  },
   headerTitle: {
+    ...Type.bodyBold,
     flex: 1,
     textAlign: 'center',
-    fontSize: FontSize.lg,
-    fontWeight: '700',
-    color: Colors.text,
+    color: Colors.textSecondary,
   },
-  recordingArea: {
+  stage: {
     flexGrow: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
     paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
+    paddingBottom: Spacing.md,
+    gap: Spacing.lg,
   },
   exercise: {
-    alignSelf: 'stretch',
-    marginBottom: Spacing.lg,
-    gap: Spacing.xs,
+    gap: Spacing.sm,
   },
   exerciseTitle: {
-    fontSize: FontSize.lg,
-    fontWeight: '700',
-    color: Colors.accent,
-    textAlign: 'center',
+    ...Type.title,
+    fontSize: 44,
+    lineHeight: 46,
   },
   exerciseHow: {
-    fontSize: FontSize.md,
+    ...Type.body,
+    fontSize: 20,
+    lineHeight: 29,
     color: Colors.textSecondary,
-    textAlign: 'center',
-    lineHeight: 22,
   },
-  countText: {
-    color: Colors.accent,
-  },
-  beatRow: {
-    flexDirection: 'row',
+  centre: {
+    flexGrow: 1,
+    justifyContent: 'center',
     alignItems: 'center',
-    gap: Spacing.sm,
-    height: 28,
-    marginTop: Spacing.md,
-  },
-  beatDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: Colors.surfaceLight,
-  },
-  beatDotAccent: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-  },
-  beatDotOn: {
-    backgroundColor: Colors.accent,
-  },
-  beatLabel: {
-    marginLeft: Spacing.xs,
-    fontSize: FontSize.sm,
-    color: Colors.textSecondary,
-    fontVariant: ['tabular-nums'],
-    minWidth: 64,
+    minHeight: 220,
   },
   tempo: {
     alignItems: 'center',
-    gap: Spacing.xs,
+    gap: Spacing.sm,
   },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
+    gap: Spacing.lg,
   },
   stepButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  stepText: {
-    fontSize: FontSize.xl,
-    color: Colors.text,
-    lineHeight: FontSize.xl + 4,
+  tempoNumber: {
+    alignItems: 'center',
+    minWidth: 150,
   },
-  tempoValue: {
-    fontSize: FontSize.xxl,
-    fontWeight: '800',
-    color: Colors.text,
-    fontVariant: ['tabular-nums'],
-    minWidth: 72,
+  giant: {
+    ...Type.giant,
     textAlign: 'center',
   },
+  countNumber: {
+    color: Colors.accent,
+    fontSize: 160,
+    lineHeight: 160,
+  },
+  bigSeconds: {
+    ...Type.display,
+  },
+  unit: {
+    ...Type.bodyBold,
+    color: Colors.textSecondary,
+  },
   tempoHint: {
-    fontSize: FontSize.sm,
-    color: Colors.textSecondary,
+    ...Type.small,
+    textAlign: 'center',
   },
-  timerText: {
-    fontSize: FontSize.giant,
-    fontWeight: '800',
-    color: Colors.text,
-    fontVariant: ['tabular-nums'],
-  },
-  timerUnit: {
-    fontSize: FontSize.sm,
-    color: Colors.textSecondary,
-    marginTop: -4,
-  },
-  middleSlot: {
-    height: 96,
-    marginVertical: Spacing.lg,
-    alignSelf: 'stretch',
-    justifyContent: 'center',
+  beatBlock: {
     alignItems: 'center',
+    gap: Spacing.md,
+  },
+  inlays: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.lg,
+    height: INLAY + 16,
+  },
+  inlay: {
+    width: INLAY,
+    height: INLAY,
+    borderRadius: INLAY / 2,
+    backgroundColor: Colors.surfaceLight,
+  },
+  inlayOne: {
+    width: INLAY + 16,
+    height: INLAY + 16,
+    borderRadius: (INLAY + 16) / 2,
+  },
+  inlayOn: {
+    backgroundColor: Colors.accent,
+  },
+  noticeBox: {
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  notice: {
+    ...Type.body,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+  },
+  noticeProblem: {
+    color: Colors.text,
+  },
+  meter: {
+    gap: Spacing.md,
   },
   waveform: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 64,
+    justifyContent: 'center',
+    height: 48,
     gap: 3,
   },
   waveBar: {
@@ -737,36 +733,31 @@ const styles = StyleSheet.create({
   waveBarEmpty: {
     backgroundColor: Colors.surfaceLight,
   },
-  notice: {
-    fontSize: FontSize.md,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    lineHeight: 22,
+  progressTrack: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Colors.surface,
+    overflow: 'hidden',
   },
-  noticeProblem: {
-    color: Colors.text,
+  progressFill: {
+    height: 4,
+    backgroundColor: Colors.recording,
   },
-  idleActions: {
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  actionButton: {
-    minWidth: 200,
+  footerSingle: {
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
   },
   reviewContent: {
     padding: Spacing.lg,
     paddingBottom: Spacing.xl,
   },
-  playButton: {
-    alignSelf: 'center',
+  reviewExercise: {
+    ...Type.heading,
     marginBottom: Spacing.md,
   },
   sectionLabel: {
-    fontSize: FontSize.sm,
-    fontWeight: '700',
+    ...Type.bodyBold,
     color: Colors.textSecondary,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
     marginBottom: Spacing.sm,
     marginTop: Spacing.lg,
   },
@@ -778,41 +769,40 @@ const styles = StyleSheet.create({
   },
   tagChip: {
     paddingHorizontal: Spacing.md,
-    minHeight: 40,
+    minHeight: 44,
     justifyContent: 'center',
-    borderRadius: 20,
+    borderRadius: 22,
     backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
+    overflow: 'hidden',
     maxWidth: '100%',
   },
   tagChipSelected: {
-    backgroundColor: Colors.accentDim,
-    borderColor: Colors.accent,
+    backgroundColor: Colors.accent,
   },
   tagChipText: {
-    fontSize: FontSize.sm,
+    fontFamily: Fonts.body,
+    fontSize: 15,
     color: Colors.textSecondary,
   },
   tagChipTextSelected: {
-    color: Colors.white,
+    fontFamily: Fonts.bodyBold,
+    color: Colors.onAccent,
   },
   input: {
+    fontFamily: Fonts.body,
     backgroundColor: Colors.surface,
     color: Colors.text,
     fontSize: FontSize.md,
     padding: Spacing.md,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
+    borderRadius: 14,
   },
   footer: {
     flexDirection: 'row',
-    gap: Spacing.md,
+    gap: Spacing.sm,
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: Colors.cardBorder,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Colors.line,
     backgroundColor: Colors.background,
   },
   // Discard keeps its natural width (never truncated); Save takes the rest.
