@@ -1,4 +1,5 @@
-import { API_URL, API_PASSWORD } from '../utils/env';
+import { getConnection, type Connection } from './connection';
+import type { ConnectProblem } from '../state/connectMachine';
 import { API_TIMEOUT_MS, UPLOAD_TIMEOUT_MS } from '../constants/config';
 import type { Riff } from './metadata';
 
@@ -10,7 +11,17 @@ export class ApiError extends Error {
   }
 }
 
+/** No journal is set up on this phone yet (first launch, or after Change journal). */
+export class NotConnectedError extends Error {
+  constructor() {
+    super('No journal connected');
+    this.name = 'NotConnectedError';
+  }
+}
+
+// The session cookie, and the journal it belongs to.
 let authCookie: string | null = null;
+let authFor: string | null = null;
 
 async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = API_TIMEOUT_MS): Promise<Response> {
   const controller = new AbortController();
@@ -22,17 +33,26 @@ async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs =
   }
 }
 
-function requireApiUrl(): string {
-  if (!API_URL) throw new Error('EXPO_PUBLIC_API_URL is not set');
-  return API_URL;
+function requireConnection(): Connection {
+  const connection = getConnection();
+  if (!connection) throw new NotConnectedError();
+  if (authFor !== `${connection.url}\n${connection.password}`) {
+    authCookie = null;
+    authFor = `${connection.url}\n${connection.password}`;
+  }
+  return connection;
 }
 
-async function authenticate(): Promise<void> {
-  const res = await fetchWithTimeout(`${requireApiUrl()}/api/auth`, {
+async function signIn(url: string, password: string): Promise<Response> {
+  return fetchWithTimeout(`${url}/api/auth`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password: API_PASSWORD }),
+    body: JSON.stringify({ password }),
   });
+}
+
+async function authenticate(connection: Connection): Promise<void> {
+  const res = await signIn(connection.url, connection.password);
   if (!res.ok) throw new ApiError('Authentication failed', res.status);
   const setCookie = res.headers.get('set-cookie');
   if (setCookie) {
@@ -40,8 +60,38 @@ async function authenticate(): Promise<void> {
   }
 }
 
+/**
+ * Checks an address and password before they're saved: signs in, then reads the journal.
+ * Returns null when both work, or what went wrong.
+ */
+export async function testJournal(url: string, password: string): Promise<ConnectProblem | null> {
+  let res: Response;
+  try {
+    res = await signIn(url, password);
+  } catch {
+    return 'unreachable';
+  }
+  if (res.status === 401 || res.status === 403) return 'wrong-password';
+  let body: any = null;
+  try {
+    body = await res.json();
+  } catch {
+    // not JSON: some other site
+  }
+  if (!res.ok || body?.ok !== true) return 'not-a-journal';
+  const cookie = res.headers.get('set-cookie')?.split(';')[0];
+  try {
+    const meta = await fetchWithTimeout(`${url}/api/metadata`, { headers: cookie ? { Cookie: cookie } : {} });
+    const data = meta.ok ? await meta.json() : null;
+    return Array.isArray(data?.riffs) ? null : 'not-a-journal';
+  } catch {
+    return 'unreachable';
+  }
+}
+
 async function authFetch(path: string, init: RequestInit = {}, timeoutMs = API_TIMEOUT_MS): Promise<Response> {
-  const url = `${requireApiUrl()}${path}`;
+  const connection = requireConnection();
+  const url = `${connection.url}${path}`;
   const send = () => {
     const headers: Record<string, string> = { ...((init.headers as Record<string, string>) ?? {}) };
     if (authCookie) headers['Cookie'] = authCookie;
@@ -51,7 +101,7 @@ async function authFetch(path: string, init: RequestInit = {}, timeoutMs = API_T
   let res = await send();
   // If unauthorized, re-auth and retry once
   if (res.status === 401) {
-    await authenticate();
+    await authenticate(connection);
     res = await send();
   }
   return res;

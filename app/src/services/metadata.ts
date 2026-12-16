@@ -107,3 +107,13 @@ export async function getCachedServerMetadata(): Promise<Metadata | null> {
     return null;
   }
 }
+
+/** Forgets the cached server copy, when the phone is pointed at a different journal. */
+export async function forgetServerMetadata(): Promise<void> {
+  memoryCache = null;
+  try {
+    await AsyncStorage.removeItem(SERVER_CACHE_KEY);
+  } catch {
+    // Best effort, like the cache itself.
+  }
+}

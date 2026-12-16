@@ -16,8 +16,11 @@ import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, FontSize, Spacing, Fonts } from '../../src/constants/theme';
+import Constants from 'expo-constants';
 import { checkApiConnection } from '../../src/services/api';
-import { fetchMetadata } from '../../src/services/metadata';
+import { clearConnection, getConnection } from '../../src/services/connection';
+import { journalHost } from '../../src/state/connectMachine';
+import { fetchMetadata, forgetServerMetadata } from '../../src/services/metadata';
 import {
   applyReminder,
   formatReminderTime,
@@ -84,6 +87,24 @@ export default function SettingsScreen() {
       refreshPermission();
     }, [refreshPermission])
   );
+
+  const changeJournal = () => {
+    Alert.alert(
+      'Change journal?',
+      "You'll need the address and password again. Riffs still waiting to upload stay on this phone and go to the journal you connect next.",
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Change',
+          style: 'destructive',
+          onPress: async () => {
+            await forgetServerMetadata();
+            await clearConnection();
+          },
+        },
+      ]
+    );
+  };
 
   const testConnection = async () => {
     setConnection('checking');
@@ -254,7 +275,10 @@ export default function SettingsScreen() {
 
         {/* API Status */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>API Connection</Text>
+          <Text style={styles.sectionTitle}>Journal</Text>
+          <Text style={styles.journalHost} numberOfLines={1} ellipsizeMode="middle">
+            {getConnection() ? journalHost(getConnection()!.url) : ' '}
+          </Text>
           <View style={styles.statusRow}>
             <View
               style={[
@@ -269,12 +293,15 @@ export default function SettingsScreen() {
               <Text style={styles.retryText}>Retry</Text>
             </Pressable>
           </View>
+          <Pressable onPress={changeJournal} style={styles.linkButton} accessibilityRole="button">
+            <Text style={styles.retryText}>Change journal</Text>
+          </Pressable>
         </View>
 
         {/* About */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>About</Text>
-          <Text style={styles.aboutText}>Riff Journal v1.0.0</Text>
+          <Text style={styles.aboutText}>Riff Journal {Constants.expoConfig?.version ?? ''}</Text>
           <Text style={styles.aboutTextSmall}>Built with Claude Code</Text>
         </View>
       </ScrollView>
@@ -436,6 +463,12 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.bodyBold,
     color: Colors.accent,
     fontSize: FontSize.sm,
+  },
+  journalHost: {
+    fontFamily: Fonts.body,
+    fontSize: FontSize.md,
+    color: Colors.textSecondary,
+    marginBottom: Spacing.xs,
   },
   aboutText: {
     fontFamily: Fonts.body,

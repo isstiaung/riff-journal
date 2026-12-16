@@ -126,26 +126,32 @@ npx wrangler pages secret put TIMEZONE --project-name my-riffs
 
 ---
 
-## 5. Expo & EAS (for Android builds)
+## 5. Android build tools and your signing key (only to build the APK yourself)
 
-Required for building the APK.
+Installing the published APK needs none of this: open the app and enter your Pages address and
+password. To build your own APK you need JDK 17+ and the Android SDK (Android Studio installs
+both; set `ANDROID_HOME`), plus a signing key that stays outside the repo:
 
 ```bash
-# Install EAS CLI
-npm install -g eas-cli
-
-# Login to your Expo account (create one at expo.dev if needed)
-eas login
-
-# Create your Expo project, then put the ID it prints in app/.env as EAS_PROJECT_ID
-cd app && eas init
+mkdir -p ~/.config/riff-journal && chmod 700 ~/.config/riff-journal
+keytool -genkeypair -v -storetype PKCS12 -keyalg RSA -keysize 4096 -validity 10000 \
+  -keystore ~/.config/riff-journal/release.jks -alias riff-journal
 ```
 
-Then copy `app/.env.example` to `app/.env` and fill in your Pages address, password and Expo
-project ID. `app/.env` is gitignored.
+Then create `~/.config/riff-journal/keystore.properties` (mode 600) with the full path:
+
+```
+storeFile=/Users/<you>/.config/riff-journal/release.jks
+storePassword=<the password you chose>
+keyAlias=riff-journal
+keyPassword=<the same password: PKCS12 uses one>
+```
+
+Back both files up somewhere private: an APK signed with a different key can't update an installed
+one. (`RIFF_SIGNING=/path/to/keystore.properties` points the build at another location.)
 
 For the weekly digest script, put `S3_BUCKET=my-riff-journal` and `AWS_PROFILE=riffs` in a
-`stitch-weekly.env` next to `stitch-weekly.sh` (also gitignored).
+`stitch-weekly.env` next to `stitch-weekly.sh` (gitignored).
 
 ---
 
@@ -157,6 +163,6 @@ For the weekly digest script, put `S3_BUCKET=my-riff-journal` and `AWS_PROFILE=r
 | 2  | S3 bucket created        | AWS           | 1 min |
 | 3  | IAM user + keys created  | AWS           | 3 min |
 | 4  | Cloudflare + secrets     | Cloudflare    | 5 min |
-| 5  | Expo/EAS CLI             | Local machine | 2 min |
+| 5  | Build tools + signing key (optional) | Local machine | 10 min |
 
 Total: ~13 minutes for a fresh setup.

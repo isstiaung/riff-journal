@@ -68,49 +68,47 @@ Never set `S3_ENDPOINT` in production.
 
 ---
 
-## Part 2: Mobile App (Expo / Android)
+## Part 2: Mobile App (Android)
 
-### Configure environment
+### Install and connect
 
-```bash
-cd app/
-cp .env.example .env
-```
-
-Edit `.env`:
-```
-EXPO_PUBLIC_API_URL=https://<your-project>.pages.dev
-EXPO_PUBLIC_API_PASSWORD=<the AUTH_PASSWORD you set in Cloudflare>
-EAS_PROJECT_ID=<the ID `eas init` printed>
-```
+Install the APK (from the GitHub release, or one you built), open it, and enter your Pages
+address (`https://<your-project>.pages.dev`) and the `AUTH_PASSWORD` you set. They're checked
+against the API and kept on the phone in the Android Keystore; the APK itself holds no address or
+password, so one release works for everyone. Settings → Journal → Change journal switches to
+another one.
 
 ### Run locally (dev)
 
 ```bash
 cd app/
+cp .env.example .env    # optional: a journal to connect to automatically in development
 npm install
-npx expo start
+npx expo run:android    # debug build on a connected device or emulator
 ```
 
-Scan the QR code with Expo Go on your Android phone, or press `a` to open in an Android emulator.
-
-### Build APK for Android
+### Build the release APK
 
 ```bash
 cd app/
-npm run build
+npm run build           # → app/dist/riff-journal.apk and riff-journal.apk.sha256
 ```
 
-This builds a preview APK (installable directly, no Play Store) on your Mac with
-`eas build --local`, using the values in `app/.env` (`scripts/build.mjs` loads them: EAS CLI
-doesn't read `.env` files itself). Only `.env` is read, never `.env.local` or other test
-overrides. Install the `.apk` it writes on your phone.
+`scripts/build.mjs` runs `expo prebuild` and Gradle on your machine (no Expo account or online
+build service). It signs with the key from SETUP-INFRA.md step 5 (without it the APK is unsigned
+and won't install), blanks any journal address and password, refuses to finish if one turns up in
+the bundle, and prints the APK's SHA-256, version and signing certificate.
 
-To build on Expo's servers instead, create the same variables there
-(`npx eas-cli env:create --environment preview`, plain text or sensitive visibility) and run
-`npx eas-cli build --platform android --profile preview`.
+### Releasing (GitHub)
 
-The profiles live in `app/eas.json` (`preview` makes an APK).
+1. Raise `version` and `android.versionCode` in `app/app.json` (versionCode must go up, or the
+   update won't install over the old one).
+2. `npm run build`, then install `dist/riff-journal.apk` on an emulator: it should open on the
+   Connect screen, connect, and show no "Data" switch.
+3. `gh release create v<version> dist/riff-journal.apk --title "<version>" --notes-file notes.md`,
+   with the APK's SHA-256 and the certificate fingerprint in the notes. The asset name stays
+   `riff-journal.apk`, so `https://github.com/<owner>/riff-journal/releases/latest/download/riff-journal.apk`
+   always serves the newest release.
 
 ---
 
@@ -122,7 +120,7 @@ For a fresh deploy:
 1. S3 bucket + IAM user       (SETUP-INFRA.md)
 2. Cloudflare secrets          (SETUP-INFRA.md)
 3. Web app deploy              (Part 1 above)
-4. Mobile app .env + build     (Part 2 above)
+4. Install the app and connect (Part 2 above)
 ```
 
 Deploy the web app first — the mobile app depends on it for all API calls.
@@ -139,6 +137,6 @@ After the auth cookie change in October 2026, web browsers are asked for the pas
 
 | Changed          | What to run                                      |
 |------------------|--------------------------------------------------|
-| Mobile app code  | `cd app && npm run build`                        |
+| Mobile app code  | `cd app && npm run build`, then release (Part 2) |
 | Web app / API    | `cd web && npm run deploy`                       |
 | Pages secrets    | `npx wrangler pages secret put <NAME> --project-name my-riffs` |

@@ -11,3 +11,8 @@ dist/
 .wrangler/
 tests/.build/
 stitch-weekly.env
+
+# Signing keys and their passwords live in ~/.config/riff-journal/, never in the repo
+*.jks
+*.keystore
+keystore.properties

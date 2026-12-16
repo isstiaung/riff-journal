@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { View } from 'react-native';
 import { AppState } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { Stack } from 'expo-router';
@@ -6,6 +7,10 @@ import { StatusBar } from 'expo-status-bar';
 import { Colors } from '../src/constants/theme';
 import { syncPendingUploads } from '../src/services/offlineQueue';
 import { refreshReminders } from '../src/services/notifications';
+import ConnectScreen from '../src/components/ConnectScreen';
+import { getConnection, loadConnection, onConnectionChange } from '../src/services/connection';
+import { connectReducer, initialConnectState } from '../src/state/connectMachine';
+import { useMachine } from '../src/state/useMachine';
 
 // Dev builds only. A guarded require (not an import) so release bundles leave out the switch and
 // the fixture data entirely.
@@ -16,7 +21,20 @@ function syncQuietly() {
 }
 
 export default function RootLayout() {
+  // Which journal this phone records into (entered on the phone; nothing is built into the APK).
+  const [connection, send] = useMachine(connectReducer, initialConnectState);
+  const connected = connection.kind === 'connected';
+
   useEffect(() => {
+    loadConnection().then((c) => send({ type: 'LOADED', url: c?.url ?? null }));
+    // Settings → Change journal clears it.
+    return onConnectionChange(() => {
+      if (!getConnection()) send({ type: 'DISCONNECT' });
+    });
+  }, [send]);
+
+  useEffect(() => {
+    if (!connected) return;
     // Upload anything recorded offline: on launch, when the app returns to the foreground,
     // and as soon as the connection comes back.
     syncQuietly();
@@ -40,7 +58,20 @@ export default function RootLayout() {
       appStateSub.remove();
       unsubscribeNet();
     };
-  }, []);
+  }, [connected]);
+
+  if (connection.kind !== 'connected') {
+    return (
+      <>
+        <StatusBar style="light" />
+        {connection.kind === 'setup' ? (
+          <ConnectScreen state={connection} send={send} />
+        ) : (
+          <View style={{ flex: 1, backgroundColor: Colors.background }} />
+        )}
+      </>
+    );
+  }
 
   return (
     <>

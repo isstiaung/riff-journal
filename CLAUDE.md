@@ -120,8 +120,8 @@ The motivation loop, built for getting back into playing: Home always says what 
 - **Daily reminder (smart)** — time picker, default 9:00 PM on the journal's clock (Settings names the zone only when the phone is in a different one). Only fires on days you haven't recorded yet, and names the streak at stake ("Your 6-day streak ends at midnight"). Implemented as two months (60 days) of one-off notifications, so reminders continue even if the app isn't opened for weeks, planned by `app/src/utils/reminderPlan.ts` and rebuilt on launch, foreground, every save and every settings change
 - **Practice** — weekly goal (1–7 days) and "Click while recording"
 - **Export all data** — downloads `metadata.json`
-- **API connection status** — green/red indicator showing if the API is reachable
-- **About** — version number, "Built with Claude Code"
+- **Journal** — which journal is connected, a reachable/unreachable indicator, and Change journal
+- **About** — version number (from app.json), "Built with Claude Code"
 
 ## Recording Behavior
 
@@ -153,6 +153,7 @@ flags and refs. They are pure (no React Native imports), so they are unit-tested
 | Riff playback (Timeline, Then vs now) | `app/src/state/playbackMachine.ts` | idle / loading / playing / failed, with a play queue and a `seq` that makes stale async results no-ops |
 | Upload status line | `app/src/state/uploadStatus.ts` | synced / offline / uploading / waiting / rejected (derived, never stored) |
 | Reminder + API status (Settings) | `app/src/state/reminderStatus.ts` | off / checking / on / blocked / unavailable; checking / connected / unreachable |
+| Journal connection (root layout, Connect screen) | `app/src/state/connectMachine.ts` | loading → setup (idle / checking / problem) → connected; DISCONNECT from Settings |
 | Web auth | `web/src/js/auth.js` (`body[data-auth]`) | checking → ready / locked / error; CSS shows the right screen |
 | Web playback | `web/src/js/player.js` (`button[data-state]`) | idle / loading / playing / failed |
 
@@ -194,17 +195,20 @@ builds of the app show a "Data: Live" pill at the top right that swaps the journ
 - If the server rejects a riff (not just a network problem), it stays on the phone and Home shows the reason. Tags and notes are trimmed to the API limits before upload
 - When offline, screens show the last metadata cached from the API plus any riffs still waiting to upload
 
-## Environment Variables (App)
+## Journal connection (App)
 
-In `app/.env` (gitignored; template in `app/.env.example`). Expo CLI reads it for `expo start`;
-`npm run build` (`app/scripts/build.mjs`) loads it for release builds, because EAS CLI doesn't read `.env` files.
-`app/app.config.js` takes the per-copy values from here, so `app.json` holds none of them.
-```
-EXPO_PUBLIC_API_URL=https://<your-project>.pages.dev
-EXPO_PUBLIC_API_PASSWORD=your-secret-password
-EAS_PROJECT_ID=<from eas init>
-# ANDROID_PACKAGE=com.riffjournal.app   (optional)
-```
+The APK holds **no** API address or password: on first launch the **Connect screen**
+(`app/src/components/ConnectScreen.tsx`) asks for them, checks them (`testJournal` in `services/api.ts`:
+sign in, then read the journal) and keeps them in the Android Keystore via `expo-secure-store`
+(`services/connection.ts`). One public release therefore works for everyone. Settings → Journal shows
+which one is connected and has **Change journal** (clears it and the cached copy; queued riffs stay and
+upload to the next journal). The root layout runs `state/connectMachine.ts` and only mounts the tabs,
+sync and reminders once connected.
+
+`app/.env` (gitignored; template `app/.env.example`) is for development only: a debug build connects to
+`EXPO_PUBLIC_API_URL` / `EXPO_PUBLIC_API_PASSWORD` without typing. `npm run build` blanks both, ignores
+every `.env` file (`EXPO_NO_DOTENV`), and fails if any address or password from `app/.env*` appears in
+the bundle. `ANDROID_PACKAGE` (optional) is the only per-copy value `app/app.config.js` takes.
 
 ## Dependencies (App)
 
@@ -232,11 +236,17 @@ No AWS SDK in the app. All S3 operations go through the API.
 ```bash
 cd app/
 npm install
-npx expo start
+npx expo run:android     # debug build (connects to app/.env's journal if set)
 
-# Build Android APK (local, with the values in app/.env)
-npm run build
+# Release APK, built locally with Gradle (no Expo account or online build service)
+npm run build            # → app/dist/riff-journal.apk (+ .sha256)
 ```
+
+`android/` is generated (`expo prebuild`, gitignored). Release signing comes from
+`app/plugins/withReleaseSigning.js`, which reads `~/.config/riff-journal/keystore.properties` (or
+`RIFF_SIGNING`); without it the release is unsigned, never debug-signed. Raise `version` and
+`android.versionCode` in `app.json` for every release. Releases go to GitHub with the fixed asset name
+`riff-journal.apk` (DEPLOY.md, "Releasing").
 
 ## Web App (Listener View)
 
@@ -345,7 +355,10 @@ riff-journal/
 │   │       ├── reminderPlan.ts # smart reminder plan (pure)
 │   │       ├── riffLimits.ts
 │   │       └── streaks.ts      # re-exports shared/streaks.ts
-│   ├── app.json
+│   ├── app.json                # version + android.versionCode: raise both for every release
+│   ├── app.config.js           # ANDROID_PACKAGE override
+│   ├── plugins/withReleaseSigning.js   # release signing from ~/.config/riff-journal/keystore.properties
+│   ├── scripts/build.mjs       # npm run build: prebuild + Gradle → dist/riff-journal.apk
 │   ├── metro.config.js         # watches ../shared
 │   └── package.json
 ├── web/                        # Cloudflare Pages (static + API)
