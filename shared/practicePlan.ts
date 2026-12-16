@@ -8,7 +8,7 @@
 // Keep ids stable: they are stored on riffs (Riff.promptId). Remove an exercise by leaving it out;
 // old riffs keep the id and simply show no exercise name.
 
-import { daysBetween, toISTDay } from './streaks';
+import { daysBetween, toJournalDay } from './streaks';
 
 export interface PracticePrompt {
   id: string;
@@ -150,17 +150,17 @@ interface PlanRiff {
   bpm?: number;
 }
 
-function istDay(iso: string): string | null {
+function journalDay(iso: string): string | null {
   const t = new Date(iso);
-  return Number.isNaN(t.getTime()) ? null : toISTDay(t);
+  return Number.isNaN(t.getTime()) ? null : toJournalDay(t);
 }
 
-/** Days you practised before today (IST): the plan's position, so missed days never skip an exercise. */
+/** Days you practised before today (journal days): the plan's position, so missed days never skip an exercise. */
 export function practiceDaysBefore(riffs: PlanRiff[], now = new Date()): number {
-  const today = toISTDay(now);
+  const today = toJournalDay(now);
   const days = new Set<string>();
   for (const r of riffs) {
-    const day = istDay(r.recordedAt);
+    const day = journalDay(r.recordedAt);
     if (day && day < today) days.add(day);
   }
   return days.size;
@@ -182,12 +182,12 @@ export interface TodaysPractice {
 export function todaysPractice(riffs: PlanRiff[], { now = new Date(), skip = 0 }: { now?: Date; skip?: number } = {}): TodaysPractice {
   const position = practiceDaysBefore(riffs, now) + Math.max(0, skip);
   const prompt = PRACTICE_PLAN[position % PRACTICE_PLAN.length];
-  const today = toISTDay(now);
+  const today = toJournalDay(now);
   return {
     prompt,
     dayInPlan: (position % PRACTICE_PLAN.length) + 1,
     round: Math.floor(position / PRACTICE_PLAN.length) + 1,
-    doneToday: riffs.some((r) => r.promptId === prompt.id && istDay(r.recordedAt) === today),
+    doneToday: riffs.some((r) => r.promptId === prompt.id && journalDay(r.recordedAt) === today),
     next: PRACTICE_PLAN[(position + 1) % PRACTICE_PLAN.length],
   };
 }
@@ -204,13 +204,13 @@ export function suggestTempo(prompt: PracticePrompt, riffs: PlanRiff[], now = ne
   if (prompt.bpm === null) return { bpm: null, last: null };
   let latest: PlanRiff | null = null;
   for (const r of riffs) {
-    if (r.promptId !== prompt.id || typeof r.bpm !== 'number' || !istDay(r.recordedAt)) continue;
+    if (r.promptId !== prompt.id || typeof r.bpm !== 'number' || !journalDay(r.recordedAt)) continue;
     if (!latest || r.recordedAt > latest.recordedAt) latest = r;
   }
   if (!latest || typeof latest.bpm !== 'number') return { bpm: prompt.bpm, last: null };
   const max = prompt.maxBpm ?? 300;
   return {
     bpm: Math.min(max, Math.max(prompt.bpm, latest.bpm + BPM_STEP)),
-    last: { bpm: latest.bpm, recordedAt: latest.recordedAt, daysAgo: daysBetween(istDay(latest.recordedAt)!, toISTDay(now)) },
+    last: { bpm: latest.bpm, recordedAt: latest.recordedAt, daysAgo: daysBetween(journalDay(latest.recordedAt)!, toJournalDay(now)) },
   };
 }

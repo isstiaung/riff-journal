@@ -36,7 +36,7 @@ import { celebrationFor } from '../src/utils/celebration';
 import { findPrompt, suggestTempo } from '../../shared/practicePlan';
 import { useMetronome, BEATS_PER_BAR } from '../src/hooks/useMetronome';
 import { refreshReminders } from '../src/services/notifications';
-import { getTodayIST } from '../src/utils/streaks';
+import { getJournalToday } from '../src/utils/streaks';
 import { deleteFileQuietly } from '../src/utils/files';
 import { formatDuration } from '../src/utils/format';
 import { useMachine } from '../src/state/useMachine';
@@ -322,7 +322,7 @@ export default function RecordScreen() {
     const tags = typed && !selectedTags.includes(typed) ? [...selectedTags, typed] : selectedTags;
 
     const now = new Date();
-    const filename = `${getTodayIST()}_${Math.floor(now.getTime() / 1000)}.m4a`;
+    const filename = `${getJournalToday()}_${Math.floor(now.getTime() / 1000)}.m4a`;
     const riff: Riff = {
       id: generateId(),
       filename,

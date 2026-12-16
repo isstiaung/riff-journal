@@ -2,12 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PRACTICE_PLAN, practiceDaysBefore, todaysPractice, suggestTempo, findPrompt, BPM_STEP } from '../shared/practicePlan';
 import { weekProgress } from '../shared/calendar';
-import { istDateTime, addDays } from '../shared/streaks';
+import { journalDateTime, addDays } from '../shared/streaks';
 import { celebrationFor } from '../app/src/utils/celebration';
 
 // Wed 2026-12-16 10:00 IST
 const NOW = new Date('2026-12-16T04:30:00Z');
-const on = (day: string, extra: object = {}, h = 21) => ({ recordedAt: istDateTime(day, h, 0).toISOString(), ...extra });
+const on = (day: string, extra: object = {}, h = 21) => ({ recordedAt: journalDateTime(day, h, 0).toISOString(), ...extra });
 
 test('plan ids are unique, kebab-case, and every tempo exercise has a sensible range', () => {
   const ids = PRACTICE_PLAN.map((p) => p.id);

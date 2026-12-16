@@ -1,10 +1,10 @@
 // Streak logic shared by the app (app/src/utils/streaks.ts) and the API
 // (web/functions/api/_shared.ts). Keep this file dependency-free so both can bundle it.
 //
-// A "day" runs midnight to midnight in IST. IST is a fixed UTC+05:30 offset with no
-// daylight saving, so no timezone database is needed.
+// A "day" runs midnight to midnight in the journal's timezone (shared/timezone.ts: one IANA zone
+// per copy of Riff Journal, Asia/Kolkata unless the API's TIMEZONE setting says otherwise).
 
-const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+import { dayInZone, wallTimeInZone } from './timezone';
 
 export interface Streaks {
   currentStreak: number;
@@ -12,9 +12,9 @@ export interface Streaks {
   lastRecordedDate: string;
 }
 
-/** The IST calendar day ("yyyy-MM-dd") that an instant falls on. */
-export function toISTDay(date: Date): string {
-  return new Date(date.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+/** The journal day ("yyyy-MM-dd") that an instant falls on. */
+export function toJournalDay(date: Date): string {
+  return dayInZone(date);
 }
 
 function dayNumber(day: string): number {
@@ -37,7 +37,7 @@ export function computeStreaks(
       riffs
         .map((r) => new Date(r.recordedAt))
         .filter((d) => !Number.isNaN(d.getTime()))
-        .map(toISTDay)
+        .map(toJournalDay)
     ),
   ].sort();
 
@@ -53,7 +53,7 @@ export function computeStreaks(
   }
 
   const lastRecordedDate = days[days.length - 1];
-  const daysSinceLast = dayNumber(toISTDay(now)) - dayNumber(lastRecordedDate);
+  const daysSinceLast = dayNumber(toJournalDay(now)) - dayNumber(lastRecordedDate);
 
   return {
     currentStreak: daysSinceLast <= 1 ? run : 0,
@@ -62,17 +62,17 @@ export function computeStreaks(
   };
 }
 
-/** The IST day `n` days after `day` (n may be negative). */
+/** The day `n` days after `day` (n may be negative). Plain calendar arithmetic, no timezone. */
 export function addDays(day: string, n: number): string {
   return new Date((dayNumber(day) + n) * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** Whole days from IST day `a` to IST day `b`. */
+/** Whole days from day `a` to day `b`. */
 export function daysBetween(a: string, b: string): number {
   return dayNumber(b) - dayNumber(a);
 }
 
-/** The instant at which the IST wall clock shows hour:minute on IST day `day`. */
-export function istDateTime(day: string, hour: number, minute: number): Date {
-  return new Date(dayNumber(day) * 86_400_000 + (hour * 60 + minute) * 60_000 - IST_OFFSET_MS);
+/** The instant at which the journal's wall clock shows hour:minute on journal day `day`. */
+export function journalDateTime(day: string, hour: number, minute: number): Date {
+  return wallTimeInZone(day, hour, minute);
 }

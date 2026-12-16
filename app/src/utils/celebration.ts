@@ -2,7 +2,7 @@
 // it picks the one thing worth saying (a first riff, a milestone, a personal best, the weekly goal,
 // a comeback) and, for practice-plan riffs, how the tempo compares with last time.
 
-import { computeStreaks, toISTDay } from '../../../shared/streaks';
+import { computeStreaks, toJournalDay } from '../../../shared/streaks';
 import { weekProgress } from '../../../shared/calendar';
 import { plural } from './format';
 import { BPM_STEP, findPrompt } from '../../../shared/practicePlan';
@@ -71,10 +71,10 @@ export function celebrationFor({
   const is = computeStreaks(after, storedLongest, now);
   const weekBefore = weekProgress(before, now).activeDays;
   const weekAfter = weekProgress(after, now).activeDays;
-  const today = toISTDay(now);
+  const today = toJournalDay(now);
   const todayCount = after.filter((r) => {
     const t = new Date(r.recordedAt);
-    return !Number.isNaN(t.getTime()) && toISTDay(t) === today;
+    return !Number.isNaN(t.getTime()) && toJournalDay(t) === today;
   }).length;
   const tempo = tempoLine(riff, before);
   const withTempo = (text: string) => (tempo ? `${tempo} ${text}` : text);

@@ -13,8 +13,9 @@
 //   EXPO_PUBLIC_API_URL=http://localhost:8790 npx expo run:android      (any password works)
 // The app's requests carry no ?data=, so they get "live"; POST /api/upload and /api/riffs write to it.
 //
-// Options (env): PORT, DEV_API_DELAY_MS (extra latency on /api/metadata), DEV_LOGGED_OUT=1 (first
-// request sees the password gate; any password works).
+// Options (env): PORT, TIMEZONE (the journal's IANA timezone, default Asia/Kolkata, as on the API),
+// DEV_API_DELAY_MS (extra latency on /api/metadata), DEV_LOGGED_OUT=1 (first request sees the
+// password gate; any password works).
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -55,7 +56,8 @@ function datasetFor(req, url) {
 }
 
 // Writable journal for the phone test, plus uploaded audio, in memory.
-const live = getDataset('demo');
+const TIMEZONE = process.env.TIMEZONE || 'Asia/Kolkata';
+const live = getDataset('demo', new Date(), TIMEZONE);
 const uploads = new Map();
 
 function readBody(req) {
@@ -121,7 +123,7 @@ const server = http.createServer(async (req, res) => {
     if (DELAY) await new Promise((r) => setTimeout(r, DELAY));
     const name = datasetFor(req, url);
     if (name === 'live') console.log(`metadata (live, ${live.riffs.length} riffs)`);
-    return send(200, JSON.stringify(name === 'live' ? live : getDataset(name)));
+    return send(200, JSON.stringify(name === 'live' ? live : getDataset(name, new Date(), TIMEZONE)));
   }
   if (url.pathname === '/api/upload' && req.method === 'POST') {
     const file = multipartFile(await readBody(req), req.headers['content-type']);

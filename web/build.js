@@ -52,6 +52,7 @@ for (const [name, from] of Object.entries(FONTS)) {
 require('esbuild').buildSync({
   stdin: {
     contents: [
+      "export * from '../shared/timezone';",
       "export * from '../shared/streaks';",
       "export * from '../shared/calendar';",
       "export * from '../shared/compare';",

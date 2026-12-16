@@ -1,4 +1,4 @@
-// Smart reminder planning. Pure: given the reminder time (IST), today's streak and "now", it
+// Smart reminder planning. Pure: given the reminder time (journal timezone), today's streak and "now", it
 // returns the notifications to schedule. notifications.ts cancels and re-schedules this plan on
 // launch, on return to the foreground, after every save and when the setting changes.
 //
@@ -11,7 +11,7 @@
 //   if you stop opening the app, which is exactly when they matter. The last one says they pause.
 //   (A repeating daily alarm can't skip recorded days, and one starting later can't be scheduled.)
 
-import { addDays, istDateTime, toISTDay } from '../../../shared/streaks';
+import { addDays, journalDateTime, toJournalDay } from '../../../shared/streaks';
 
 export const REMINDER_DAYS = 60;
 
@@ -22,12 +22,12 @@ export interface PlannedReminder {
 }
 
 export interface ReminderPlanInput {
-  /** IST wall-clock time */
+  /** Wall-clock time in the journal's timezone */
   hour: number;
   minute: number;
   currentStreak: number;
   longestStreak: number;
-  /** IST day of the latest riff, '' if none */
+  /** Journal day of the latest riff, '' if none */
   lastRecordedDate: string;
   /** Title of the next practice-plan exercise, named in the next reminder */
   exercise?: string;
@@ -59,7 +59,7 @@ function fresh(longest: number): Pick<PlannedReminder, 'title' | 'body'> {
 export function planReminders(input: ReminderPlanInput): PlannedReminder[] {
   const now = input.now ?? new Date();
   const days = input.days ?? REMINDER_DAYS;
-  const today = toISTDay(now);
+  const today = toJournalDay(now);
   const yesterday = addDays(today, -1);
   const recordedToday = input.lastRecordedDate === today;
   const streakAlive = recordedToday || input.lastRecordedDate === yesterday;
@@ -67,7 +67,7 @@ export function planReminders(input: ReminderPlanInput): PlannedReminder[] {
   const plan: PlannedReminder[] = [];
   for (let k = 0; k < days; k++) {
     if (k === 0 && recordedToday) continue;
-    const at = istDateTime(addDays(today, k), input.hour, input.minute);
+    const at = journalDateTime(addDays(today, k), input.hour, input.minute);
     if (at.getTime() <= now.getTime()) continue;
 
     let text: Pick<PlannedReminder, 'title' | 'body'>;

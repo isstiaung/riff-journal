@@ -1,3 +1,5 @@
+import { setTimeZone } from './shared.js';
+
 const API_BASE = '/api';
 
 /** The API answered 401: the visitor needs to enter the password. */
@@ -10,8 +12,11 @@ async function getJson(path) {
   return res.json();
 }
 
-export function fetchMetadata() {
-  return getJson('/metadata');
+/** The journal, and its timezone (from the API's TIMEZONE setting) made the one every page uses. */
+export async function fetchMetadata() {
+  const metadata = await getJson('/metadata');
+  setTimeZone(metadata.timeZone);
+  return metadata;
 }
 
 export async function getRiffUrl(filename) {

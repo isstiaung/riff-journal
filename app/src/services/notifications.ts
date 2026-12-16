@@ -4,18 +4,20 @@ import { DEFAULT_REMINDER } from '../constants/config';
 import { loadJournal } from './journal';
 import { planReminders } from '../utils/reminderPlan';
 import { todaysPractice } from '../../../shared/practicePlan';
-import { getTodayIST } from '../utils/streaks';
+import { getJournalToday } from '../utils/streaks';
+import { getTimeZone, isValidTimeZone, timeZoneCity, zoneOffsetMs } from '../../../shared/timezone';
 import type { NotificationPermission } from '../state/reminderStatus';
 
 export type { NotificationPermission };
 
-// Smart reminder: the reminder time is chosen and stored in IST (the journal's timezone).
+// Smart reminder: the reminder time is chosen and stored as wall-clock time in the journal's timezone
+// (shared/timezone.ts), not the phone's.
 // Instead of one repeating daily alarm, the next two months of reminders are scheduled as
 // one-off notifications from utils/reminderPlan.ts, which skips today once you've recorded and
 // names the streak at stake. The plan is rebuilt on launch, on return to the foreground, after
 // every save and whenever the setting changes (refreshReminders).
 
-const REMINDER_TIME_KEY = 'reminderTime'; // "H:MM" in IST
+const REMINDER_TIME_KEY = 'reminderTime'; // "H:MM" in the journal's timezone
 const REMINDER_ENABLED_KEY = 'reminderEnabled'; // "true" | "false"
 const LEGACY_SCHEDULED_LOCAL_KEY = 'reminderScheduledLocal'; // written by the daily-alarm version
 const PERMISSION_ASKED_KEY = 'notificationPermissionAsked'; // "true" once we have prompted
@@ -24,7 +26,7 @@ const CHANNEL_ID = 'daily-reminder';
 
 export interface ReminderSettings {
   enabled: boolean;
-  /** Hour and minute in IST */
+  /** Hour and minute in the journal's timezone */
   hour: number;
   minute: number;
 }
@@ -35,6 +37,24 @@ export function formatReminderTime(hour: number, minute: number): string {
   const suffix = hour >= 12 ? 'PM' : 'AM';
   const h12 = hour % 12 === 0 ? 12 : hour % 12;
   return `${h12}:${String(minute).padStart(2, '0')} ${suffix}`;
+}
+
+/**
+ * The reminder time as shown in Settings: "9:00 PM" while the phone's clock agrees with the
+ * journal's, "9:00 PM Kolkata time" while it doesn't (travelling, or a journal set up elsewhere).
+ */
+export function reminderTimeLabel(hour: number, minute: number, now = new Date()): string {
+  const time = formatReminderTime(hour, minute);
+  const journal = getTimeZone();
+  let phone: string | undefined;
+  try {
+    phone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    phone = undefined;
+  }
+  // Compared by offset, not name: Asia/Calcutta and Asia/Kolkata are the same clock.
+  const sameClock = isValidTimeZone(phone) && zoneOffsetMs(now.getTime(), phone) === zoneOffsetMs(now.getTime(), journal);
+  return sameClock ? time : `${time} ${timeZoneCity(journal)} time`;
 }
 
 export async function getReminderSettings(): Promise<ReminderSettings> {
@@ -124,7 +144,7 @@ export function applyReminder(
     const journal = await loadJournal({ network: false });
     // The exercise the next reminder is for: today's, or tomorrow's once today is recorded
     const practice = todaysPractice(journal.riffs);
-    const recordedToday = journal.streaks.lastRecordedDate === getTodayIST();
+    const recordedToday = journal.streaks.lastRecordedDate === getJournalToday();
     const plan = planReminders({
       exercise: (recordedToday ? practice.next : practice.prompt).title,
       hour: settings.hour,

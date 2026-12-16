@@ -9,6 +9,8 @@ import {
   writeMetadata,
   normalizeMetadata,
   withLiveStreaks,
+  applyTimeZone,
+  forClient,
 } from './_shared';
 
 // The S3 ETag of metadata.json is returned in this header (not the standard ETag header,
@@ -22,9 +24,12 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     return unauthorizedResponse();
   }
 
+  const zoneError = applyTimeZone(env);
+  if (zoneError) return errorResponse(zoneError, 500);
+
   try {
     const { metadata, etag } = await readMetadata(env);
-    return jsonResponse(withLiveStreaks(metadata), 200, etag ? { [VERSION_HEADER]: etag } : {});
+    return jsonResponse(forClient(withLiveStreaks(metadata)), 200, etag ? { [VERSION_HEADER]: etag } : {});
   } catch (err: any) {
     return errorResponse(err.message, 502);
   }

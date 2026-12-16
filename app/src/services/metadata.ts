@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { setTimeZone } from '../../../shared/timezone';
 import { fetchMetadataFromApi } from './api';
 
 export interface Riff {
@@ -33,6 +34,8 @@ export interface Metadata {
   riffs: Riff[];
   streaks: Streaks;
   digests: Digest[];
+  /** The journal's timezone (the API's TIMEZONE setting). Missing from older API versions. */
+  timeZone?: string;
 }
 
 // Last metadata successfully loaded from the API, shown when offline.
@@ -55,11 +58,23 @@ export function normalizeMetadata(raw: any): Metadata {
       : [],
     streaks: { ...base.streaks, ...(raw.streaks ?? {}) },
     digests: Array.isArray(raw.digests) ? raw.digests : [],
+    ...(typeof raw.timeZone === 'string' ? { timeZone: raw.timeZone } : {}),
   };
 }
 
 // In-memory copy of the latest server metadata, kept in step with the persisted cache.
 let memoryCache: Metadata | null = null;
+
+/**
+ * Keeps the server copy, and makes its timezone the journal's timezone for every screen and
+ * reminder (shared/timezone.ts). Runs before anything is computed from the copy, including the
+ * cached one drawn on the first frame. An unknown or missing zone leaves the current one.
+ */
+function remember(metadata: Metadata | null): Metadata | null {
+  memoryCache = metadata;
+  if (metadata) setTimeZone(metadata.timeZone);
+  return metadata;
+}
 
 /** Loads metadata from the API and caches it. Throws if the API can't be reached or errors. */
 export async function fetchMetadata(): Promise<Metadata> {
@@ -70,12 +85,12 @@ export async function fetchMetadata(): Promise<Metadata> {
 
 /** Updates the in-memory copy only. Cheap enough to call after every synced riff. */
 export function rememberServerMetadata(raw: unknown): void {
-  memoryCache = normalizeMetadata(raw);
+  remember(normalizeMetadata(raw));
 }
 
 /** Updates the in-memory copy and persists it for offline use. */
 export async function cacheServerMetadata(raw: unknown): Promise<void> {
-  memoryCache = normalizeMetadata(raw);
+  remember(normalizeMetadata(raw));
   try {
     await AsyncStorage.setItem(SERVER_CACHE_KEY, JSON.stringify(memoryCache));
   } catch {
@@ -87,8 +102,7 @@ export async function getCachedServerMetadata(): Promise<Metadata | null> {
   if (memoryCache) return memoryCache;
   try {
     const data = await AsyncStorage.getItem(SERVER_CACHE_KEY);
-    memoryCache = data ? normalizeMetadata(JSON.parse(data)) : null;
-    return memoryCache;
+    return remember(data ? normalizeMetadata(JSON.parse(data)) : null);
   } catch {
     return null;
   }

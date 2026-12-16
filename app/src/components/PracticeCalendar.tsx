@@ -16,7 +16,7 @@ interface Props {
 }
 
 /**
- * GitHub-style grid of practice days (IST), Monday at the top, this week on the right. The number
+ * GitHub-style grid of practice days (journal timezone), Monday at the top, this week on the right. The number
  * of weeks comes from the window width, so the grid has its final size on the first frame.
  */
 function PracticeCalendar({ riffs, horizontalInset }: Props) {

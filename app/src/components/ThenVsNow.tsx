@@ -6,7 +6,7 @@ import type { RiffPlayback } from '../state/playbackMachine';
 import { Colors, Spacing, Type } from '../constants/theme';
 import { formatRiffDate } from '../utils/dates';
 import { formatDuration, plural } from '../utils/format';
-import { getTodayIST, toISTDay } from '../utils/streaks';
+import { getJournalToday, toJournalDay } from '../utils/streaks';
 import Button from './Button';
 
 interface Props {
@@ -20,7 +20,7 @@ interface Props {
 
 function dayLabel(riff: Riff): string {
   const t = new Date(riff.recordedAt);
-  if (!Number.isNaN(t.getTime()) && toISTDay(t) === getTodayIST()) return 'Today';
+  if (!Number.isNaN(t.getTime()) && toJournalDay(t) === getJournalToday()) return 'Today';
   return formatRiffDate(riff.recordedAt, 'MMM d');
 }
 

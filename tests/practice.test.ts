@@ -2,20 +2,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCalendar } from '../shared/calendar';
 import { pickThenAndNow } from '../shared/compare';
-import { addDays, istDateTime, toISTDay } from '../shared/streaks';
+import { addDays, journalDateTime, toJournalDay } from '../shared/streaks';
 import { planReminders } from '../app/src/utils/reminderPlan';
 
 // Wed 2026-12-16 10:00 IST
 const NOW = new Date('2026-12-16T04:30:00Z');
-const at = (day: string, h = 21, m = 0) => ({ recordedAt: istDateTime(day, h, m).toISOString() });
+const at = (day: string, h = 21, m = 0) => ({ recordedAt: journalDateTime(day, h, m).toISOString() });
 
 test('IST helpers', () => {
-  assert.equal(toISTDay(NOW), '2026-12-16');
+  assert.equal(toJournalDay(NOW), '2026-12-16');
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
   assert.equal(addDays('2026-03-01', -1), '2026-02-28');
-  assert.equal(istDateTime('2026-12-16', 21, 0).toISOString(), '2026-12-16T15:30:00.000Z');
-  assert.equal(toISTDay(istDateTime('2026-12-16', 23, 59)), '2026-12-16');
-  assert.equal(toISTDay(istDateTime('2026-12-17', 0, 0)), '2026-12-17');
+  assert.equal(journalDateTime('2026-12-16', 21, 0).toISOString(), '2026-12-16T15:30:00.000Z');
+  assert.equal(toJournalDay(journalDateTime('2026-12-16', 23, 59)), '2026-12-16');
+  assert.equal(toJournalDay(journalDateTime('2026-12-17', 0, 0)), '2026-12-17');
 });
 
 test('calendar: Monday-first columns, this week last, future days flagged', () => {
@@ -47,7 +47,7 @@ test('then vs now: nearest to 30 days, at least a week apart', () => {
 test('reminders: nothing today once recorded; tomorrow names the streak', () => {
   const plan = planReminders({ hour: 21, minute: 0, currentStreak: 6, longestStreak: 9, lastRecordedDate: '2026-12-16', now: NOW, days: 14 });
   assert.equal(planReminders({ hour: 21, minute: 0, currentStreak: 0, longestStreak: 0, lastRecordedDate: '', now: NOW }).length, 60); // two months by default
-  assert.equal(plan[0].at.toISOString(), istDateTime('2026-12-17', 21, 0).toISOString());
+  assert.equal(plan[0].at.toISOString(), journalDateTime('2026-12-17', 21, 0).toISOString());
   assert.equal(plan[0].title, '🔥 Your 6-day streak ends at midnight');
   assert.equal(plan.length, 13);
   assert.match(plan[plan.length - 1].body, /keep these reminders coming/);
@@ -55,7 +55,7 @@ test('reminders: nothing today once recorded; tomorrow names the streak', () => 
 
 test('reminders: today, with the streak still alive from yesterday', () => {
   const plan = planReminders({ hour: 21, minute: 0, currentStreak: 4, longestStreak: 4, lastRecordedDate: '2026-12-15', now: NOW });
-  assert.equal(toISTDay(plan[0].at), '2026-12-16');
+  assert.equal(toJournalDay(plan[0].at), '2026-12-16');
   assert.equal(plan[0].title, '🔥 Your 4-day streak ends at midnight');
   assert.equal(plan[1].title, '🎸 Time to riff'); // if today is missed, tomorrow starts fresh
   assert.match(plan[1].body, /best is 4 days/);
@@ -63,7 +63,7 @@ test('reminders: today, with the streak still alive from yesterday', () => {
 
 test('reminders: broken streak, and a time that already passed today', () => {
   const plan = planReminders({ hour: 8, minute: 30, currentStreak: 0, longestStreak: 1, lastRecordedDate: '2026-12-01', now: NOW });
-  assert.equal(toISTDay(plan[0].at), '2026-12-17');
+  assert.equal(toJournalDay(plan[0].at), '2026-12-17');
   assert.equal(plan[0].title, '🎸 Time to riff');
   assert.equal(plan[0].body, 'Record a 30-second riff today.');
   assert.equal(planReminders({ hour: 21, minute: 0, currentStreak: 0, longestStreak: 0, lastRecordedDate: '', now: NOW })[0].title, '🎸 Time to riff');

@@ -4,6 +4,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getDataset, type DatasetName } from '../../../shared/fixtures';
+import { getTimeZone } from '../../../shared/timezone';
 import { normalizeMetadata, type Metadata } from '../services/metadata';
 
 export type DevDataChoice = 'live' | DatasetName;
@@ -44,7 +45,7 @@ export interface DevFixture {
 }
 
 export function devFixture(name: DatasetName): DevFixture {
-  const metadata = normalizeMetadata(getDataset(name));
+  const metadata = normalizeMetadata(getDataset(name, new Date(), getTimeZone()));
   if (name === 'worst') {
     // Two riffs stuck in the queue, with the longest rejection message the app writes.
     return {

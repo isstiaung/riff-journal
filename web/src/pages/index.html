@@ -75,7 +75,7 @@
     import { initAuth } from '/js/auth.js';
     import { getRiffUrl, getDigestUrl } from '/js/api.js';
     import { wirePlayButtons } from '/js/player.js';
-    import { buildCalendar, pickThenAndNow, toISTDay } from '/js/shared.js';
+    import { buildCalendar, pickThenAndNow, toJournalDay } from '/js/shared.js';
     import { calendarHtml, escapeHtml, formatCount, formatDate, formatDuration, formatTotalTime, parseDate, playButtonHtml, plural, riffCardHtml } from '/js/util.js';
 
     const WEEKS = 16;
@@ -93,7 +93,7 @@
 
     function sideHtml(label, riff) {
       const d = parseDate(riff.recordedAt);
-      const day = d && toISTDay(d) === toISTDay(new Date()) ? 'Today' : formatDate(riff.recordedAt, { month: 'short', day: 'numeric' });
+      const day = d && toJournalDay(d) === toJournalDay(new Date()) ? 'Today' : formatDate(riff.recordedAt, { month: 'short', day: 'numeric' });
       const meta = `${day}, ${formatDuration(riff.durationSeconds)}`;
       return playButtonHtml({ className: 'compare-side', label, sublabel: meta, accessibleName: `Play ${label.toLowerCase()}: ${meta}`, attrs: `data-filename="${escapeHtml(riff.filename)}"` });
     }
@@ -110,7 +110,7 @@
       $('streak-count').textContent = formatCount(current);
       $('streak-label').textContent = current === 0 ? 'Start a streak today' : current === 1 ? 'day in a row' : 'days in a row';
       $('streak-best').textContent = longest > 0 ? `Best ${plural(longest, 'day', 'days')}` : '\u00a0';
-      const recordedToday = streaks.lastRecordedDate === toISTDay(new Date());
+      const recordedToday = streaks.lastRecordedDate === toJournalDay(new Date());
       $('today-status').textContent = recordedToday ? 'Played today' : 'Not played yet today';
       $('today-status').classList.toggle('done', recordedToday);
       const total = riffs.reduce((s, r) => s + (Number(r.durationSeconds) || 0), 0);

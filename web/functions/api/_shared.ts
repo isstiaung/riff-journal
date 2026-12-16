@@ -1,12 +1,16 @@
 import { AwsClient } from 'aws4fetch';
 import { computeStreaks } from '../../../shared/streaks';
+import { DEFAULT_TIME_ZONE, getTimeZone, setTimeZone } from '../../../shared/timezone';
 
 export interface Env {
   AUTH_PASSWORD: string;
   AWS_ACCESS_KEY_ID: string;
   AWS_SECRET_ACCESS_KEY: string;
   AWS_REGION: string;
+  /** Your bucket's name. Kept out of wrangler.toml: set it with `wrangler pages secret put`. */
   S3_BUCKET_NAME: string;
+  /** The journal's IANA timezone, e.g. "Europe/London". Optional, default Asia/Kolkata. */
+  TIMEZONE?: string;
   // Optional, for local testing only: point at an S3-compatible mock (path-style),
   // e.g. http://localhost:9000. Leave unset in production.
   S3_ENDPOINT?: string;
@@ -107,6 +111,8 @@ export function getS3Client(env: Env): AwsClient {
 }
 
 export function getS3Url(env: Env, key: string): string {
+  if (!env.S3_BUCKET_NAME) throw new Error('S3_BUCKET_NAME is not set on the API (see SETUP-INFRA.md)');
+  if (!env.AWS_REGION && !env.S3_ENDPOINT) throw new Error('AWS_REGION is not set on the API (see SETUP-INFRA.md)');
   const path = key.split('/').map(encodeURIComponent).join('/');
   if (env.S3_ENDPOINT) {
     return `${env.S3_ENDPOINT.replace(/\/+$/, '')}/${env.S3_BUCKET_NAME}/${path}`;
@@ -187,7 +193,24 @@ export function normalizeMetadata(raw: Partial<Metadata> | null | undefined): Me
     streaks: { ...base.streaks, ...(raw?.streaks ?? {}) },
   };
   metadata.riffs = metadata.riffs.map((r) => ({ ...r, tags: Array.isArray(r.tags) ? r.tags : [], note: r.note ?? '' }));
+  // The timezone is a setting of the API, added to responses only. Never store a copy of it.
+  delete metadata.timeZone;
   return metadata;
+}
+
+/**
+ * Makes the TIMEZONE setting the journal's timezone for this request. Returns an error message
+ * if the setting isn't a timezone this runtime knows, else null.
+ * (Module state, but every request of a deployment has the same setting, so requests can't clash.)
+ */
+export function applyTimeZone(env: Env): string | null {
+  const zone = env.TIMEZONE?.trim() || DEFAULT_TIME_ZONE;
+  return setTimeZone(zone) ? null : `TIMEZONE "${zone}" is not an IANA timezone name, such as Europe/London`;
+}
+
+/** Metadata as the app and the web listener receive it: with the journal's timezone. */
+export function forClient(metadata: Metadata): Metadata & { timeZone: string } {
+  return { ...metadata, timeZone: getTimeZone() };
 }
 
 /** Returns metadata with riffs newest-first and streaks recomputed for "now". */

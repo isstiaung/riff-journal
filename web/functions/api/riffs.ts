@@ -9,6 +9,8 @@ import {
   readMetadata,
   writeMetadata,
   withLiveStreaks,
+  applyTimeZone,
+  forClient,
 } from './_shared';
 
 const MAX_ATTEMPTS = 5;
@@ -66,17 +68,20 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     return errorResponse(riff, 400);
   }
 
+  const zoneError = applyTimeZone(env);
+  if (zoneError) return errorResponse(zoneError, 500);
+
   try {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       const { metadata, etag } = await readMetadata(env);
 
       if (metadata.riffs.some((r) => r.id === riff.id)) {
-        return jsonResponse(withLiveStreaks(metadata));
+        return jsonResponse(forClient(withLiveStreaks(metadata)));
       }
 
       const updated = withLiveStreaks({ ...metadata, riffs: [riff, ...metadata.riffs] });
       if (await writeMetadata(env, updated, etag)) {
-        return jsonResponse(updated, 201);
+        return jsonResponse(forClient(updated), 201);
       }
       // Someone else wrote in between; back off briefly and retry on fresh data.
       await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1) + Math.random() * 100));

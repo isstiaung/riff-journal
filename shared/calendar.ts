@@ -1,10 +1,10 @@
-// Practice calendar: a GitHub-style grid of IST days, used by the app's Home screen and the
+// Practice calendar: a GitHub-style grid of journal days (shared/timezone.ts), used by the app's Home screen and the
 // web dashboard. Dependency-free apart from shared/streaks.ts.
 
-import { addDays, daysBetween, toISTDay } from './streaks';
+import { addDays, daysBetween, toJournalDay } from './streaks';
 
 export interface CalendarDay {
-  /** IST day, yyyy-MM-dd */
+  /** Journal day, yyyy-MM-dd */
   day: string;
   riffCount: number;
   /** 0 = no riff, 1 = one, 2 = two, 3 = three or more */
@@ -31,11 +31,11 @@ export function buildCalendar(
   for (const r of riffs) {
     const t = new Date(r.recordedAt);
     if (Number.isNaN(t.getTime())) continue;
-    const day = toISTDay(t);
+    const day = toJournalDay(t);
     counts.set(day, (counts.get(day) ?? 0) + 1);
   }
 
-  const today = toISTDay(now);
+  const today = toJournalDay(now);
   // 1970-01-01 was a Thursday, so Monday-based weekday = (dayNumber + 3) % 7.
   const weekday = (((daysBetween('1970-01-01', today) + 3) % 7) + 7) % 7;
   const firstDay = addDays(today, -weekday - (weeks - 1) * 7);
@@ -67,12 +67,12 @@ export function buildCalendar(
 }
 
 export interface WeekProgress {
-  /** Monday to Sunday of this IST week */
+  /** Monday to Sunday of this journal week */
   days: { day: string; active: boolean; isToday: boolean; isFuture: boolean }[];
   activeDays: number;
 }
 
-/** This week (Monday start, IST) at a glance, for the weekly goal. */
+/** This week (Monday start, journal timezone) at a glance, for the weekly goal. */
 export function weekProgress(riffs: { recordedAt: string }[], now = new Date()): WeekProgress {
   const week = buildCalendar(riffs, { weeks: 1, now }).weeks[0];
   const days = week.map((d) => ({ day: d.day, active: d.riffCount > 0, isToday: d.isToday, isFuture: d.isFuture }));

@@ -20,9 +20,9 @@ import { checkApiConnection } from '../../src/services/api';
 import { fetchMetadata } from '../../src/services/metadata';
 import {
   applyReminder,
-  formatReminderTime,
   getNotificationPermission,
   getReminderSettings,
+  reminderTimeLabel,
   saveReminderSettings,
   NotificationPermission,
   ReminderResult,
@@ -101,11 +101,11 @@ export default function SettingsScreen() {
   const onTimePicked = async (event: DateTimePickerEvent, date?: Date) => {
     setShowIosPicker(false);
     if (event.type !== 'set' || !date) return;
-    // The picker's hour and minute are taken as IST wall-clock time.
+    // The picker's hour and minute are taken as wall-clock time in the journal's timezone.
     const next = { ...saved, hour: date.getHours(), minute: date.getMinutes() };
     const result = await update(next);
     if (result === 'scheduled') {
-      Alert.alert('Saved', `You'll be reminded at ${formatReminderTime(next.hour, next.minute)} IST on days you haven't recorded yet.`);
+      Alert.alert('Saved', `You'll be reminded at ${reminderTimeLabel(next.hour, next.minute)} on days you haven't recorded yet.`);
     }
   };
 
@@ -147,7 +147,7 @@ export default function SettingsScreen() {
     }
   };
 
-  const timeLabel = `${formatReminderTime(saved.hour, saved.minute)} IST`;
+  const timeLabel = reminderTimeLabel(saved.hour, saved.minute);
   const reminder = deriveReminderStatus(saved.enabled, permission, timeLabel);
   const practice = usePracticeSettings();
   const setGoal = (goal: number) => updatePracticeSettings({ weeklyGoal: Math.min(7, Math.max(1, goal)) });

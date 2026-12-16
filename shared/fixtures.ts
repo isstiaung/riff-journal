@@ -1,7 +1,8 @@
 // Dev-only datasets, shaped exactly like GET /api/metadata, used by the web fixture server
 // (web/dev/server.mjs) and the app's dev data switch (app/src/dev/DevDataToggle.tsx, __DEV__ only).
 // Never deployed: web/build.js copies src/ only, and the app only reads this in __DEV__.
-// Dates are relative to "now" so streaks stay live. Plain TypeScript (types only), so Node runs it directly.
+// Dates are relative to "now" in the journal's timezone so streaks stay live. Plain TypeScript (types
+// only) with no imports, so Node runs it directly.
 //
 // demo  - kind data, the way the pages were designed
 // worst - the realistic worst case for every rendered field (limits from web/functions/api/riffs.ts)
@@ -9,7 +10,26 @@
 // one   - a single riff, so every count is exactly 1
 // huge  - 1,500 riffs (four years of daily practice) to check render cost
 
-const IST = 330 * 60_000;
+// The zone the datasets are built in (getDataset sets it). The offset helper is a small copy of
+// shared/timezone.ts rather than an import, so Node can load this file directly.
+let zone = 'Asia/Kolkata';
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** How far `zone`'s wall clock is ahead of UTC at instant `t`, in ms. */
+function offsetAt(t: number): number {
+  let f = formatters.get(zone);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+    formatters.set(zone, f);
+  }
+  const p: Record<string, number> = {};
+  for (const part of f.formatToParts(new Date(t))) if (part.type !== 'literal') p[part.type] = Number(part.value);
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute) - Math.floor(t / 60_000) * 60_000;
+}
+
+function dayOf(t: number): string {
+  return new Date(t + offsetAt(t)).toISOString().slice(0, 10);
+}
 
 export interface FixtureRiff {
   id: string;
@@ -27,21 +47,28 @@ export interface FixtureMetadata {
   riffs: FixtureRiff[];
   streaks: { currentStreak: number; longestStreak: number; lastRecordedDate: string };
   digests: { weekOf: string; s3Key: string; riffCount: number | null; totalDurationSeconds: number | null; createdAt: string | null }[];
+  /** The journal's timezone, as GET /api/metadata returns it */
+  timeZone?: string;
 }
 
 type Extra = Partial<FixtureRiff> & { hh?: number; mm?: number };
 
-/** An ISO time `daysAgo` IST days back, at hh:mm IST. */
-function istTime(now: Date, daysAgo: number, hh = 21, mm = 15): string {
-  const istNow = new Date(now.getTime() + IST);
-  const base = Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate() - daysAgo, hh, mm);
-  return new Date(base - IST).toISOString();
+/** An ISO time `daysAgo` journal days back, at hh:mm on the journal's clock. */
+function journalTime(now: Date, daysAgo: number, hh = 21, mm = 15): string {
+  const [y, m, d] = dayOf(now.getTime()).split('-').map(Number);
+  const wall = Date.UTC(y, m - 1, d - daysAgo, hh, mm);
+  return new Date(wall - offsetAt(wall - offsetAt(wall))).toISOString();
+}
+
+/** The journal day ("yyyy-MM-dd") `daysAgo` days back. */
+function journalDate(now: Date, daysAgo: number): string {
+  return dayOf(Date.parse(journalTime(now, daysAgo)));
 }
 
 function riff(now: Date, n: number, daysAgo: number, extra: Extra = {}): FixtureRiff {
-  const recordedAt = extra.recordedAt ?? istTime(now, daysAgo, extra.hh, extra.mm);
+  const recordedAt = extra.recordedAt ?? journalTime(now, daysAgo, extra.hh, extra.mm);
   const t = new Date(recordedAt);
-  const day = Number.isNaN(t.getTime()) ? '2026-01-01' : new Date(t.getTime() + IST).toISOString().slice(0, 10);
+  const day = Number.isNaN(t.getTime()) ? '2026-01-01' : dayOf(t.getTime());
   const filename = `${day}_${1700000000 + n}.m4a`;
   const { hh: _hh, mm: _mm, ...fields } = extra;
   return {
@@ -57,7 +84,7 @@ function riff(now: Date, n: number, daysAgo: number, extra: Extra = {}): Fixture
 }
 
 function streaks(currentStreak: number, longestStreak: number, now: Date) {
-  return { currentStreak, longestStreak, lastRecordedDate: istTime(now, 0).slice(0, 10) };
+  return { currentStreak, longestStreak, lastRecordedDate: journalDate(now, 0) };
 }
 
 // The first plan exercises and their starting tempos (shared/practicePlan.ts). Copied rather than
@@ -87,8 +114,8 @@ function demo(now: Date): FixtureMetadata {
     riffs,
     streaks: streaks(5, 9, now),
     digests: [
-      { weekOf: istTime(now, 14).slice(0, 10), s3Key: 'digests/week-a.m4a', riffCount: 5, totalDurationSeconds: 131, createdAt: istTime(now, 8) },
-      { weekOf: istTime(now, 7).slice(0, 10), s3Key: 'digests/week-b.m4a', riffCount: 4, totalDurationSeconds: 104, createdAt: istTime(now, 1) },
+      { weekOf: journalDate(now, 14), s3Key: 'digests/week-a.m4a', riffCount: 5, totalDurationSeconds: 131, createdAt: journalTime(now, 8) },
+      { weekOf: journalDate(now, 7), s3Key: 'digests/week-b.m4a', riffCount: 4, totalDurationSeconds: 104, createdAt: journalTime(now, 1) },
     ],
   };
 }
@@ -137,9 +164,9 @@ function worst(now: Date): FixtureMetadata {
     riffs,
     streaks: streaks(1284, 1284, now),
     digests: [
-      { weekOf: istTime(now, 7).slice(0, 10), s3Key: 'digests/week-one.m4a', riffCount: 1, totalDurationSeconds: 59, createdAt: istTime(now, 1) },
+      { weekOf: journalDate(now, 7), s3Key: 'digests/week-one.m4a', riffCount: 1, totalDurationSeconds: 59, createdAt: journalTime(now, 1) },
       { weekOf: 'garbage', s3Key: 'digests/week-bad.m4a', riffCount: null, totalDurationSeconds: null, createdAt: null },
-      { weekOf: istTime(now, 14).slice(0, 10), s3Key: 'digests/week-big.m4a', riffCount: 1284, totalDurationSeconds: 77040, createdAt: istTime(now, 8) },
+      { weekOf: journalDate(now, 14), s3Key: 'digests/week-big.m4a', riffCount: 1284, totalDurationSeconds: 77040, createdAt: journalTime(now, 8) },
     ],
   };
 }
@@ -152,7 +179,7 @@ function one(now: Date): FixtureMetadata {
   return {
     riffs: [riff(now, 1, 0, { durationSeconds: 1, tags: ['riff'], note: 'First one!' })],
     streaks: streaks(1, 1, now),
-    digests: [{ weekOf: istTime(now, 0).slice(0, 10), s3Key: 'digests/week-1.m4a', riffCount: 1, totalDurationSeconds: 1, createdAt: istTime(now, 0) }],
+    digests: [{ weekOf: journalDate(now, 0), s3Key: 'digests/week-1.m4a', riffCount: 1, totalDurationSeconds: 1, createdAt: journalTime(now, 0) }],
   };
 }
 
@@ -169,9 +196,12 @@ export const DATASETS = { demo, worst, empty, one, huge };
 export type DatasetName = keyof typeof DATASETS;
 export const DATASET_LABELS: Record<DatasetName, string> = { demo: 'Demo', worst: 'Worst case', empty: 'Empty', one: 'One', huge: '1,500' };
 
-export function getDataset(name: string, now = new Date()): FixtureMetadata {
+/** A dataset built in the journal timezone `timeZone` (an IANA name such as "Europe/London"). */
+export function getDataset(name: string, now = new Date(), timeZone = 'Asia/Kolkata'): FixtureMetadata {
+  zone = timeZone;
   const make = DATASETS[name as DatasetName] ?? DATASETS.demo;
   const data = make(now);
+  data.timeZone = timeZone;
   // GET /api/metadata returns riffs newest-first (withLiveStreaks); invalid dates sort last.
   const time = (r: FixtureRiff) => { const t = new Date(r.recordedAt).getTime(); return Number.isNaN(t) ? -Infinity : t; };
   data.riffs.sort((a, b) => time(b) - time(a));
