@@ -40,3 +40,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Local release builds (npm run build)
+*.apk
+*.aab
