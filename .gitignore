@@ -16,3 +16,6 @@ stitch-weekly.env
 *.jks
 *.keystore
 keystore.properties
+
+# Local working notes
+progress.txt
