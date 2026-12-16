@@ -103,6 +103,16 @@ npm install -g wrangler
 wrangler login
 ```
 
+### Create the Pages project
+
+Its name is also your journal's address, `<name>.pages.dev`, so pick your own (`my-riffs` below is
+only an example). Keep it in `web/.env` (gitignored), where `npm run deploy` reads it:
+
+```bash
+npx wrangler pages project create my-riffs --production-branch main
+echo "PAGES_PROJECT=my-riffs" > web/.env
+```
+
 ### Set Pages secrets
 
 These are stored encrypted in Cloudflare, never in code:

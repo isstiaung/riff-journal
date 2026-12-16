@@ -56,6 +56,7 @@ About fifteen minutes, on free tiers:
    the bucket and its region, and optionally `TIMEZONE`
    ([SETUP-INFRA.md](SETUP-INFRA.md), step 4).
 3. **Deploy** the web listener and API: `cd web && npm install && npm run deploy`
+   (it deploys to the project named in `web/.env`, `PAGES_PROJECT=...`)
    ([DEPLOY.md](DEPLOY.md), part 1).
 4. **Install the app** and connect it to `https://<your-project>.pages.dev` with your password.
 

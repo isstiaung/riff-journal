@@ -5,7 +5,7 @@
   "scripts": {
     "build": "node build.js",
     "dev": "npx wrangler pages dev dist/",
-    "deploy": "npm run build && npx wrangler pages deploy"
+    "deploy": "node deploy.mjs"
   },
   "dependencies": {
     "aws4fetch": "^1.0.20"

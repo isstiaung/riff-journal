@@ -309,8 +309,7 @@ that names the setting.
 ```bash
 cd web/
 npm install
-npm run build
-npm run deploy
+npm run deploy      # build + deploy to PAGES_PROJECT from web/.env (gitignored; the name is the address)
 ```
 
 ## Project Structure

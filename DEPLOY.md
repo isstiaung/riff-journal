@@ -15,6 +15,17 @@ cd web/
 npm install
 ```
 
+### Name your project (once)
+
+Your Cloudflare Pages project's name is also its address, `<name>.pages.dev`. Pick your own
+(`my-riffs` below is only an example), create it, and tell `npm run deploy` about it in `web/.env`,
+which is gitignored so the name stays out of the repo:
+
+```bash
+npx wrangler pages project create my-riffs --production-branch main
+echo "PAGES_PROJECT=my-riffs" > .env
+```
+
 ### Set secrets (first time or when they change)
 
 ```bash
@@ -33,8 +44,7 @@ recorded near midnight to the neighbouring day.
 ### Build & Deploy
 
 ```bash
-npm run build
-npm run deploy
+npm run deploy      # builds, then deploys to PAGES_PROJECT from web/.env
 ```
 
 ### Verify
@@ -43,7 +53,7 @@ Visit your Pages URL (e.g., `my-riffs.pages.dev`). You should see the password g
 
 ### Custom domain (optional)
 
-1. Cloudflare dashboard → Pages → `my-riffs`
+1. Cloudflare dashboard → Pages → your project
 2. Custom domains → Add
 3. Enter your domain (e.g., `riffs.yourdomain.com`)
 
@@ -139,4 +149,4 @@ After the auth cookie change in October 2026, web browsers are asked for the pas
 |------------------|--------------------------------------------------|
 | Mobile app code  | `cd app && npm run build`, then release (Part 2) |
 | Web app / API    | `cd web && npm run deploy`                       |
-| Pages secrets    | `npx wrangler pages secret put <NAME> --project-name my-riffs` |
+| Pages secrets    | `npx wrangler pages secret put <NAME> --project-name <your-project>` |
