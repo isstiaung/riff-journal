@@ -20,6 +20,7 @@ import { checkApiConnection } from '../../src/services/api';
 import { fetchMetadata } from '../../src/services/metadata';
 import {
   applyReminder,
+  formatReminderTime,
   getNotificationPermission,
   getReminderSettings,
   reminderTimeLabel,
@@ -147,6 +148,7 @@ export default function SettingsScreen() {
     }
   };
 
+  // The button shows the time only; the line under it names the journal's zone when it differs.
   const timeLabel = reminderTimeLabel(saved.hour, saved.minute);
   const reminder = deriveReminderStatus(saved.enabled, permission, timeLabel);
   const practice = usePracticeSettings();
@@ -178,7 +180,7 @@ export default function SettingsScreen() {
             accessibilityHint="Opens the time picker"
           >
             <Text style={styles.timeButtonLabel}>Reminder time</Text>
-            <Text style={styles.timeButtonValue}>{timeLabel}</Text>
+            <Text style={styles.timeButtonValue}>{formatReminderTime(saved.hour, saved.minute)}</Text>
           </Pressable>
           {showIosPicker && (
             <DateTimePicker value={pickerValue()} mode="time" display="spinner" onChange={onTimePicked} />
