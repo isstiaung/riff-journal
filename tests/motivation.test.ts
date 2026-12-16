@@ -5,7 +5,7 @@ import { weekProgress } from '../shared/calendar';
 import { journalDateTime, addDays } from '../shared/streaks';
 import { celebrationFor } from '../app/src/utils/celebration';
 
-// Wed 2026-12-16 10:00 IST
+// Wed 2026-12-16 10:00 in the default journal timezone (Asia/Kolkata)
 const NOW = new Date('2026-12-16T04:30:00Z');
 const on = (day: string, extra: object = {}, h = 21) => ({ recordedAt: journalDateTime(day, h, 0).toISOString(), ...extra });
 
@@ -55,7 +55,7 @@ test('tempo: start tempo first, then last + step, capped, free-time has none', (
   assert.equal(findPrompt('removed-exercise'), null);
 });
 
-test('week progress is Monday-first in IST', () => {
+test('week progress is Monday-first in the journal timezone', () => {
   const w = weekProgress([on('2026-12-14'), on('2026-12-16'), on('2026-12-13')], NOW);
   assert.equal(w.days[0].day, '2026-12-14');
   assert.deepEqual(w.days.map((d) => d.active), [true, false, true, false, false, false, false]);

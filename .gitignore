@@ -10,3 +10,4 @@ riff-journal-policy.json
 dist/
 .wrangler/
 tests/.build/
+stitch-weekly.env

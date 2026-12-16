@@ -21,7 +21,14 @@ npm install
 npx wrangler pages secret put AUTH_PASSWORD --project-name my-riffs
 npx wrangler pages secret put AWS_ACCESS_KEY_ID --project-name my-riffs
 npx wrangler pages secret put AWS_SECRET_ACCESS_KEY --project-name my-riffs
+npx wrangler pages secret put AWS_REGION --project-name my-riffs
+npx wrangler pages secret put S3_BUCKET_NAME --project-name my-riffs
+npx wrangler pages secret put TIMEZONE --project-name my-riffs   # optional, default Asia/Kolkata
 ```
+
+`TIMEZONE` decides when a day starts and ends for streaks, the calendar and reminders, on the
+phone and on the web. Set it once, before you start recording: changing it later moves riffs
+recorded near midnight to the neighbouring day.
 
 ### Build & Deploy
 
@@ -72,8 +79,9 @@ cp .env.example .env
 
 Edit `.env`:
 ```
-EXPO_PUBLIC_API_URL=https://my-riffs.pages.dev
+EXPO_PUBLIC_API_URL=https://<your-project>.pages.dev
 EXPO_PUBLIC_API_PASSWORD=<the AUTH_PASSWORD you set in Cloudflare>
+EAS_PROJECT_ID=<the ID `eas init` printed>
 ```
 
 ### Run locally (dev)
@@ -86,49 +94,23 @@ npx expo start
 
 Scan the QR code with Expo Go on your Android phone, or press `a` to open in an Android emulator.
 
-### Set EAS secrets (required before building)
-
-EAS builds don't read your local `.env` file. Set the env vars as EAS secrets so they're available during the build:
-
-```bash
-npx eas-cli secret:create --name EXPO_PUBLIC_API_URL --value "https://my-riffs.pages.dev" --scope project
-npx eas-cli secret:create --name EXPO_PUBLIC_API_PASSWORD --value "<your AUTH_PASSWORD>" --scope project
-```
-
 ### Build APK for Android
 
 ```bash
 cd app/
-
-# First time: configure EAS
-npx eas-cli build:configure
-
-# Build a preview APK (installable directly, no Play Store)
-npx eas-cli build --platform android --profile preview
+npm run build
 ```
 
-This runs in the cloud on Expo's build servers. When done, you'll get a download link for the `.apk`. Install it on your phone.
+This builds a preview APK (installable directly, no Play Store) on your Mac with
+`eas build --local`, using the values in `app/.env` (`scripts/build.mjs` loads them: EAS CLI
+doesn't read `.env` files itself). Only `.env` is read, never `.env.local` or other test
+overrides. Install the `.apk` it writes on your phone.
 
-### EAS build profiles
+To build on Expo's servers instead, create the same variables there
+(`npx eas-cli env:create --environment preview`, plain text or sensitive visibility) and run
+`npx eas-cli build --platform android --profile preview`.
 
-Add this to `app/eas.json` if it doesn't exist:
-```json
-{
-  "build": {
-    "preview": {
-      "distribution": "internal",
-      "android": {
-        "buildType": "apk"
-      }
-    },
-    "production": {
-      "android": {
-        "buildType": "app-bundle"
-      }
-    }
-  }
-}
-```
+The profiles live in `app/eas.json` (`preview` makes an APK).
 
 ---
 
@@ -157,6 +139,6 @@ After the auth cookie change in October 2026, web browsers are asked for the pas
 
 | Changed          | What to run                                      |
 |------------------|--------------------------------------------------|
-| Mobile app code  | `cd app && eas build --platform android --profile preview` |
+| Mobile app code  | `cd app && npm run build`                        |
 | Web app / API    | `cd web && npm run deploy`                       |
 | Pages secrets    | `npx wrangler pages secret put <NAME> --project-name my-riffs` |

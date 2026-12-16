@@ -1,6 +1,9 @@
 # Infrastructure Setup
 
-Everything you need to provision before running or deploying Riff Journal. Do these once.
+Everything you need to provision before running or deploying your own copy of Riff Journal. Do these once.
+
+Throughout, replace `my-riff-journal` with your bucket's name (bucket names are global, so pick
+your own), `riffs` with your AWS CLI profile name, and `ap-south-1` with your region.
 
 ---
 
@@ -12,7 +15,7 @@ You need an AWS account with the CLI configured locally.
 # Install AWS CLI (macOS)
 brew install awscli
 
-# Configure with your credentials
+# Configure with an IAM user's credentials (not your root account's keys)
 aws configure --profile riffs
 # → AWS Access Key ID: <your-key>
 # → AWS Secret Access Key: <your-secret>
@@ -111,6 +114,14 @@ npx wrangler pages secret put AUTH_PASSWORD --project-name my-riffs
 # AWS credentials (only the API needs these, not the mobile app)
 npx wrangler pages secret put AWS_ACCESS_KEY_ID --project-name my-riffs
 npx wrangler pages secret put AWS_SECRET_ACCESS_KEY --project-name my-riffs
+
+# Your bucket and its region (kept out of wrangler.toml, so the repo holds no personal values)
+npx wrangler pages secret put S3_BUCKET_NAME --project-name my-riffs
+npx wrangler pages secret put AWS_REGION --project-name my-riffs
+
+# Optional: the journal's timezone, an IANA name such as Europe/London (default Asia/Kolkata).
+# Days, streaks and reminders run midnight to midnight in it, on the phone and on the web.
+npx wrangler pages secret put TIMEZONE --project-name my-riffs
 ```
 
 ---
@@ -125,7 +136,16 @@ npm install -g eas-cli
 
 # Login to your Expo account (create one at expo.dev if needed)
 eas login
+
+# Create your Expo project, then put the ID it prints in app/.env as EAS_PROJECT_ID
+cd app && eas init
 ```
+
+Then copy `app/.env.example` to `app/.env` and fill in your Pages address, password and Expo
+project ID. `app/.env` is gitignored.
+
+For the weekly digest script, put `S3_BUCKET=my-riff-journal` and `AWS_PROFILE=riffs` in a
+`stitch-weekly.env` next to `stitch-weekly.sh` (also gitignored).
 
 ---
 

@@ -29,7 +29,7 @@ The app has **zero AWS dependencies** — no AWS SDK, no credentials in the app.
 ## S3 Structure
 
 ```
-my-riff-journal/
+<your-bucket>/              # S3_BUCKET_NAME on the API
 ├── riffs/
 │   ├── 2026-04-05_1712345678.m4a
 │   ├── 2026-04-06_1712345679.m4a
@@ -87,10 +87,10 @@ The motivation loop, built for getting back into playing: Home always says what 
 
 ### 1. Home Screen
 - Current streak (flame + big number, best streak beside it)
-- **This week**: Monday-first dots for the IST week (today ringed, recorded days ticked) and the weekly goal (`shared/calendar.ts` `weekProgress`)
+- **This week**: Monday-first dots for the journal's week (today ringed, recorded days ticked) and the weekly goal (`shared/calendar.ts` `weekProgress`)
 - **Today's practice** card: exercise, how to play it, suggested tempo ("68 bpm · last time 64"), "Practice with count-in"; once done, "Tomorrow: …"
 - Stats row: best streak, total riffs, total time played
-- **Practice calendar**: GitHub-style grid of IST days (`shared/calendar.ts`), as many weeks as fit the screen
+- **Practice calendar**: GitHub-style grid of journal days (`shared/calendar.ts`), as many weeks as fit the screen
 - **Then and now**: your newest riff next to the one closest to 30 days earlier (at least 7 days apart, `shared/compare.ts`); tap either side, or "Play then → now" to hear both in a row. Before that exists, a hint card
 - Pinned at the bottom: **Practice** (main, amber) and a smaller **Record** for anything else (haptic on touch-down), with a fixed-height upload-status line under them
 - After a save, a banner over the top of Home for 5 s (absolutely positioned, so nothing moves)
@@ -117,7 +117,7 @@ The motivation loop, built for getting back into playing: Home always says what 
 - Group by week with a subtle divider showing "Week of April 1, 2026"
 
 ### 4. Settings Screen
-- **Daily reminder (smart)** — time picker, default 9:00 PM IST. Only fires on days you haven't recorded yet, and names the streak at stake ("Your 6-day streak ends at midnight"). Implemented as two months (60 days) of one-off notifications, so reminders continue even if the app isn't opened for weeks, planned by `app/src/utils/reminderPlan.ts` and rebuilt on launch, foreground, every save and every settings change
+- **Daily reminder (smart)** — time picker, default 9:00 PM on the journal's clock (Settings names the zone only when the phone is in a different one). Only fires on days you haven't recorded yet, and names the streak at stake ("Your 6-day streak ends at midnight"). Implemented as two months (60 days) of one-off notifications, so reminders continue even if the app isn't opened for weeks, planned by `app/src/utils/reminderPlan.ts` and rebuilt on launch, foreground, every save and every settings change
 - **Practice** — weekly goal (1–7 days) and "Click while recording"
 - **Export all data** — downloads `metadata.json`
 - **API connection status** — green/red indicator showing if the API is reachable
@@ -135,12 +135,12 @@ The motivation loop, built for getting back into playing: Home always says what 
 
 ## Streak Logic
 
-- A "day" is defined as midnight to midnight in IST (Asia/Kolkata)
+- A "day" is defined as midnight to midnight in the **journal's timezone**: one IANA zone per copy, the API's `TIMEZONE` setting (default `Asia/Kolkata`). `GET /api/metadata` and `POST /api/riffs` return it as `timeZone` (never stored in `metadata.json`); the app caches it with the journal and the web listener adopts it, so app, API and web agree on "today" even while travelling. `shared/timezone.ts` does the conversions with `Intl` only (daylight saving and odd offsets included; checked on Hermes, Workers and Node)
 - Recording one or more riffs in a day counts as that day being active
 - Streak increments if today is active AND yesterday was active (or streak was 0 and today is first day)
 - Streak resets to 1 if there's a gap of 1+ days
 - Longest streak is the all-time max, persisted in metadata
-- Streaks are computed from the riffs' IST dates whenever they are shown (API `GET /api/metadata` and the app), so a missed day shows immediately. The logic lives once, in `shared/streaks.ts`, imported by both the app (via `app/metro.config.js` watchFolders) and the API
+- Streaks are computed from the riffs' journal days whenever they are shown (API `GET /api/metadata` and the app), so a missed day shows immediately. The logic lives once, in `shared/streaks.ts`, imported by both the app (via `app/metro.config.js` watchFolders) and the API
 
 ## State Machines (app and web)
 
@@ -167,9 +167,9 @@ queue changes) and `useRiffPlayer()` (one player, lazy URL fetch, stops on blur)
 ## Testing
 
 ```bash
-node tests/run.mjs                      # unit tests: state machines, streak/IST helpers, calendar, then-vs-now, reminder plan
+node tests/run.mjs                      # unit tests: state machines, streak and timezone helpers (including DST zones), calendar, then-vs-now, reminder plan
 cd app && npx tsc --noEmit -p .         # typecheck the app
-cd web && npm run build && node dev/server.mjs           # web listener on :8790 with fixture data (dev only)
+cd web && npm run build && node dev/server.mjs           # web listener on :8790 with fixture data (dev only); TIMEZONE=Europe/London to try another journal zone
 cd web && npm run build && node dev/layout-shift.mjs <label>   # layout-shift videos + report in web/out/
 ```
 
@@ -196,9 +196,14 @@ builds of the app show a "Data: Live" pill at the top right that swaps the journ
 
 ## Environment Variables (App)
 
+In `app/.env` (gitignored; template in `app/.env.example`). Expo CLI reads it for `expo start`;
+`npm run build` (`app/scripts/build.mjs`) loads it for release builds, because EAS CLI doesn't read `.env` files.
+`app/app.config.js` takes the per-copy values from here, so `app.json` holds none of them.
 ```
-EXPO_PUBLIC_API_URL=https://my-riffs.pages.dev
+EXPO_PUBLIC_API_URL=https://<your-project>.pages.dev
 EXPO_PUBLIC_API_PASSWORD=your-secret-password
+EAS_PROJECT_ID=<from eas init>
+# ANDROID_PACKAGE=com.riffjournal.app   (optional)
 ```
 
 ## Dependencies (App)
@@ -229,8 +234,8 @@ cd app/
 npm install
 npx expo start
 
-# Build Android APK
-eas build --platform android --profile preview
+# Build Android APK (local, with the values in app/.env)
+npm run build
 ```
 
 ## Web App (Listener View)
@@ -281,7 +286,13 @@ Pages Functions secrets (set via `npx wrangler pages secret put`):
 AUTH_PASSWORD=your-secret-password
 AWS_ACCESS_KEY_ID=xxx
 AWS_SECRET_ACCESS_KEY=xxx
+AWS_REGION=ap-south-1
+S3_BUCKET_NAME=your-bucket
+TIMEZONE=Asia/Kolkata        # optional; the journal's IANA timezone
 ```
+`wrangler.toml` holds no personal values: bucket and region are secrets too, so they survive deploys
+without being committed. A missing bucket or an unknown `TIMEZONE` makes the API answer with an error
+that names the setting.
 
 ### Build & Deploy (Web)
 
@@ -363,7 +374,8 @@ riff-journal/
 │   ├── wrangler.toml
 │   └── package.json
 ├── shared/
-│   ├── streaks.ts              # Streak rules + IST day helpers used by the app and the API
+│   ├── timezone.ts             # The journal's timezone: day and wall-clock conversions (Intl only)
+│   ├── streaks.ts              # Streak rules + journal-day helpers used by the app and the API
 │   ├── calendar.ts             # Practice calendar (app Home + web dashboard)
 │   ├── compare.ts              # Then vs now pairing (app Home + web dashboard)
 │   ├── practicePlan.ts         # "Back to guitar" exercises, today's exercise, tempo suggestions

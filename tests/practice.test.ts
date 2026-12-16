@@ -5,11 +5,11 @@ import { pickThenAndNow } from '../shared/compare';
 import { addDays, journalDateTime, toJournalDay } from '../shared/streaks';
 import { planReminders } from '../app/src/utils/reminderPlan';
 
-// Wed 2026-12-16 10:00 IST
+// Wed 2026-12-16 10:00 in the default journal timezone (Asia/Kolkata)
 const NOW = new Date('2026-12-16T04:30:00Z');
 const at = (day: string, h = 21, m = 0) => ({ recordedAt: journalDateTime(day, h, m).toISOString() });
 
-test('IST helpers', () => {
+test('journal-day helpers (default zone)', () => {
   assert.equal(toJournalDay(NOW), '2026-12-16');
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
   assert.equal(addDays('2026-03-01', -1), '2026-02-28');

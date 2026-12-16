@@ -9,11 +9,7 @@
       "distribution": "internal"
     },
     "preview": {
-      "distribution": "internal",
-      "env": {
-        "EXPO_PUBLIC_API_URL": "https://my-riffs.pages.dev",
-        "EXPO_PUBLIC_API_PASSWORD": "change-me"
-      }
+      "distribution": "internal"
     },
     "production": {
       "autoIncrement": true
