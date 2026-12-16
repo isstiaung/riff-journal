@@ -293,7 +293,7 @@ export default function SettingsScreen() {
               <Text style={styles.retryText}>Retry</Text>
             </Pressable>
           </View>
-          <Pressable onPress={changeJournal} style={styles.linkButton} accessibilityRole="button">
+          <Pressable onPress={changeJournal} style={[styles.linkButton, styles.changeJournal]} accessibilityRole="button">
             <Text style={styles.retryText}>Change journal</Text>
           </Pressable>
         </View>
@@ -463,6 +463,10 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.bodyBold,
     color: Colors.accent,
     fontSize: FontSize.sm,
+  },
+  changeJournal: {
+    alignSelf: 'flex-start',
+    marginLeft: -Spacing.sm,
   },
   journalHost: {
     fontFamily: Fonts.body,

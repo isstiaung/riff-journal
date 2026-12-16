@@ -127,7 +127,11 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     color: Colors.text,
     fontSize: FontSize.md,
-    padding: Spacing.md,
+    // Fixed height: a field must not grow when text (or a password's dots) appears.
+    height: 56,
+    paddingVertical: 0,
+    paddingHorizontal: Spacing.md,
+    textAlignVertical: 'center',
     borderRadius: 14,
     marginBottom: Spacing.lg,
   },
