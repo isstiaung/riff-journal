@@ -16,6 +16,6 @@
     "@fontsource/big-shoulders-display": "^5.3.1",
     "esbuild": "^0.17.19",
     "playwright-core": "^1.66.0",
-    "wrangler": "^3.99.0"
+    "wrangler": "^4.175.0"
   }
 }
