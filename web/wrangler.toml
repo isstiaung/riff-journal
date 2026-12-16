@@ -14,3 +14,5 @@ compatibility_date = "2024-12-01"
 # S3_BUCKET_NAME         your bucket's name
 # TIMEZONE               optional: the journal's IANA timezone, e.g. Europe/London
 #                        (default Asia/Kolkata). Days and streaks run midnight to midnight in it.
+# CANONICAL_HOST         optional: your custom domain, e.g. riffs.example.com. Requests for any
+#                        other hostname (<project>.pages.dev, previews) redirect there.

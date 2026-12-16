@@ -56,6 +56,13 @@ Visit your Pages URL (e.g., `my-riffs.pages.dev`). You should see the password g
 1. Cloudflare dashboard → Pages → your project
 2. Custom domains → Add
 3. Enter your domain (e.g., `riffs.yourdomain.com`)
+4. Optional: send everyone to that domain only. Its `<project>.pages.dev` address and every preview
+   deployment's address then answer with a permanent redirect (308) to it:
+
+   ```bash
+   npx wrangler pages secret put CANONICAL_HOST --project-name my-riffs   # e.g. riffs.yourdomain.com
+   npm run deploy
+   ```
 
 ### Local development
 

@@ -299,6 +299,7 @@ AWS_SECRET_ACCESS_KEY=xxx
 AWS_REGION=ap-south-1
 S3_BUCKET_NAME=your-bucket
 TIMEZONE=Asia/Kolkata        # optional; the journal's IANA timezone
+CANONICAL_HOST=riffs.example.com   # optional; every other hostname (pages.dev, previews) redirects here (functions/_middleware.ts)
 ```
 `wrangler.toml` holds no personal values: bucket and region are secrets too, so they survive deploys
 without being committed. A missing bucket or an unknown `TIMEZONE` makes the API answer with an error
@@ -375,6 +376,7 @@ riff-journal/
 │   │       └── api.js
 │   ├── dev/                    # dev only, never deployed: fixture server, layout-shift harness
 │   ├── functions/              # Cloudflare Pages Functions (API)
+│   │   ├── _middleware.ts      # optional redirect to CANONICAL_HOST (logic in _canonical.ts)
 │   │   └── api/
 │   │       ├── _shared.ts
 │   │       ├── auth.ts
