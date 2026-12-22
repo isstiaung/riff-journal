@@ -5,7 +5,7 @@
 import { computeStreaks, toJournalDay } from '../../../shared/streaks';
 import { weekProgress } from '../../../shared/calendar';
 import { plural } from './format';
-import { LEVELS, currentLevel, findPrompt, levelProgress, nextTempo, type LevelChoice } from '../../../shared/practicePlan';
+import { BPM_STEP, findPrompt } from '../../../shared/practicePlan';
 
 export interface Celebration {
   title: string;
@@ -16,7 +16,6 @@ interface CelebrateRiff {
   recordedAt: string;
   bpm?: number;
   promptId?: string;
-  clean?: boolean;
 }
 
 const MILESTONES: Record<number, string> = {
@@ -45,9 +44,7 @@ function tempoLine(riff: CelebrateRiff, before: CelebrateRiff[]): string | null 
   const previous = before
     .filter((r) => r.promptId === riff.promptId && typeof r.bpm === 'number')
     .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))[0];
-  const prompt = findPrompt(riff.promptId);
-  if (prompt?.target && riff.clean && riff.bpm >= prompt.target) return `Clean at ${riff.bpm} bpm. That one's done.`;
-  const next = riff.clean && prompt ? nextTempo(prompt, riff.bpm) : riff.bpm;
+  const next = Math.min(findPrompt(riff.promptId)?.maxBpm ?? 300, riff.bpm + BPM_STEP);
   const nextText = next > riff.bpm ? ` Next time: ${next}.` : '';
   if (!previous || typeof previous.bpm !== 'number') return `${riff.bpm} bpm today.${nextText}`;
   const diff = riff.bpm - previous.bpm;
@@ -61,14 +58,12 @@ export function celebrationFor({
   riff,
   storedLongest,
   weeklyGoal,
-  levelChoice = null,
   now = new Date(),
 }: {
   before: CelebrateRiff[];
   riff: CelebrateRiff;
   storedLongest: number;
   weeklyGoal: number;
-  levelChoice?: LevelChoice | null;
   now?: Date;
 }): Celebration {
   const after = [riff, ...before];
@@ -86,14 +81,6 @@ export function celebrationFor({
 
   if (before.length === 0) {
     return { title: 'First riff in the journal', detail: tempo ?? 'Welcome back to the guitar. See you tomorrow.' };
-  }
-  // The biggest news there is: this take finished a level
-  const level = currentLevel(before, levelChoice);
-  if (currentLevel(after, levelChoice) > level) {
-    return { title: `Level ${level} done`, detail: `Tomorrow starts level ${level + 1}: ${LEVELS[level].name}.` };
-  }
-  if (level === LEVELS.length && !levelProgress(before, level, levelChoice).finishedAt && levelProgress(after, level, levelChoice).finishedAt) {
-    return { title: 'You finished the plan', detail: 'All four levels. Keep going, or pick a level again in Settings.' };
   }
   if (is.currentStreak === was.currentStreak && was.lastRecordedDate === today) {
     return { title: 'Another one', detail: withTempo(`${plural(todayCount, 'riff', 'riffs')} today.`) };

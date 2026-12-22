@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PRACTICE_PLAN } from '../shared/practicePlan';
+import { PRACTICE_PLAN, practiceDaysBefore, todaysPractice, suggestTempo, findPrompt, BPM_STEP } from '../shared/practicePlan';
 import { weekProgress } from '../shared/calendar';
 import { journalDateTime, addDays } from '../shared/streaks';
 import { celebrationFor } from '../app/src/utils/celebration';
@@ -8,6 +8,52 @@ import { celebrationFor } from '../app/src/utils/celebration';
 // Wed 2026-12-16 10:00 in the default journal timezone (Asia/Kolkata)
 const NOW = new Date('2026-12-16T04:30:00Z');
 const on = (day: string, extra: object = {}, h = 21) => ({ recordedAt: journalDateTime(day, h, 0).toISOString(), ...extra });
+
+test('plan ids are unique, kebab-case, and every tempo exercise has a sensible range', () => {
+  const ids = PRACTICE_PLAN.map((p) => p.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const p of PRACTICE_PLAN) {
+    assert.match(p.id, /^[a-z0-9-]{1,40}$/); // what POST /api/riffs accepts
+    if (p.bpm !== null) assert.ok(p.bpm >= 40 && (p.maxBpm ?? 300) > p.bpm);
+  }
+});
+
+test('the plan advances by practice days, not calendar days', () => {
+  assert.equal(todaysPractice([], { now: NOW }).prompt.id, PRACTICE_PLAN[0].id);
+  // Practised on two days, with a two-week gap: day 3 of the plan, nothing skipped
+  const riffs = [on('2026-11-20'), on('2026-11-20', {}, 8), on('2026-12-05')];
+  assert.equal(practiceDaysBefore(riffs, NOW), 2);
+  const t = todaysPractice(riffs, { now: NOW });
+  assert.equal(t.prompt.id, PRACTICE_PLAN[2].id);
+  assert.equal(t.dayInPlan, 3);
+  assert.equal(t.round, 1);
+  assert.equal(t.next.id, PRACTICE_PLAN[3].id);
+  // Recording today doesn't move today's exercise, and marks it done
+  const done = todaysPractice([...riffs, on('2026-12-16', { promptId: t.prompt.id })], { now: NOW });
+  assert.equal(done.prompt.id, t.prompt.id);
+  assert.equal(done.doneToday, true);
+  // "Try another"
+  assert.equal(todaysPractice(riffs, { now: NOW, skip: 1 }).prompt.id, PRACTICE_PLAN[3].id);
+});
+
+test('the plan wraps into round 2', () => {
+  const riffs = PRACTICE_PLAN.map((_, i) => on(addDays('2026-12-15', -i)));
+  const t = todaysPractice(riffs, { now: NOW });
+  assert.equal(t.dayInPlan, 1);
+  assert.equal(t.round, 2);
+});
+
+test('tempo: start tempo first, then last + step, capped, free-time has none', () => {
+  const p = findPrompt('g-c-changes')!;
+  assert.deepEqual(suggestTempo(p, [], NOW), { bpm: p.bpm, last: null });
+  const s = suggestTempo(p, [on('2026-12-01', { promptId: p.id, bpm: 64 }), on('2026-12-09', { promptId: p.id, bpm: 68 }), on('2026-12-10', { promptId: 'other', bpm: 200 })], NOW);
+  assert.equal(s.bpm, 68 + BPM_STEP);
+  assert.equal(s.last?.bpm, 68);
+  assert.equal(s.last?.daysAgo, 7);
+  assert.equal(suggestTempo(p, [on('2026-12-09', { promptId: p.id, bpm: 119 })], NOW).bpm, p.maxBpm);
+  assert.equal(suggestTempo(findPrompt('your-choice')!, [], NOW).bpm, null);
+  assert.equal(findPrompt('removed-exercise'), null);
+});
 
 test('week progress is Monday-first in the journal timezone', () => {
   const w = weekProgress([on('2026-12-14'), on('2026-12-16'), on('2026-12-13')], NOW);
@@ -37,26 +83,12 @@ test('celebrations pick the one thing worth saying', () => {
   assert.equal(goal.title, 'Weekly goal done');
 });
 
-test('celebrations compare tempo with last time, and only a clean take moves it up', () => {
+test('celebrations compare tempo with the last time on the same exercise', () => {
   const base = { storedLongest: 9, weeklyGoal: 7, now: NOW };
-  const before = [on('2026-12-15', { promptId: 'g-c-changes', bpm: 64, clean: true })];
-  const detail = (extra: object) => celebrationFor({ ...base, before, riff: on('2026-12-16', extra, 9) }).detail;
-  assert.match(detail({ promptId: 'g-c-changes', bpm: 68, clean: true }), /68 bpm, up 4 from last time\. Next time: 72\./);
-  assert.match(detail({ promptId: 'g-c-changes', bpm: 68, clean: false }), /68 bpm, up 4 from last time\.$/);
-  assert.match(detail({ promptId: 'g-c-changes', bpm: 60, clean: true }), /Slower is fine/);
-  assert.match(detail({ promptId: 'am-arpeggio', bpm: 60, clean: true }), /60 bpm today\. Next time: 64\./);
-  assert.match(detail({ promptId: 'g-c-changes', bpm: 80, clean: true }), /Clean at 80 bpm\. That one's done\./);
-});
-
-test('finishing a level is the news, once', () => {
-  const base = { storedLongest: 9, weeklyGoal: 7, now: NOW };
-  const mains = PRACTICE_PLAN.filter((p) => p.level === 1 && p.slot === 'main');
-  const take = (i: number, day: string) => on(day, { promptId: mains[i].id, bpm: mains[i].target, clean: true }, 9);
-  const three = [0, 1, 2].map((i) => take(i, '2026-12-14'));
-  const c = celebrationFor({ ...base, before: three, riff: take(3, '2026-12-16') });
-  assert.equal(c.title, 'Level 1 done');
-  assert.match(c.detail, /level 2: Strum, pick, riff/);
-  assert.doesNotMatch(celebrationFor({ ...base, before: [take(3, '2026-12-15'), ...three], riff: take(4, '2026-12-16') }).title, /Level/);
+  const before = [on('2026-12-15', { promptId: 'g-c-changes', bpm: 64 })];
+  assert.match(celebrationFor({ ...base, before, riff: on('2026-12-16', { promptId: 'g-c-changes', bpm: 68 }, 9) }).detail, /68 bpm, up 4 from last time\. Next time: 72\./);
+  assert.match(celebrationFor({ ...base, before, riff: on('2026-12-16', { promptId: 'g-c-changes', bpm: 60 }, 9) }).detail, /Slower is fine/);
+  assert.match(celebrationFor({ ...base, before, riff: on('2026-12-16', { promptId: 'am-arpeggio', bpm: 60 }, 9) }).detail, /60 bpm today\. Next time: 64\./);
 });
 
 test('fixture plan ids match the real plan', async () => {

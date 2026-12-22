@@ -3,9 +3,7 @@ import { DEFAULT_REMINDER } from '../constants/config';
 
 import { loadJournal } from './journal';
 import { planReminders } from '../utils/reminderPlan';
-import { todaysSession } from '../../../shared/practicePlan';
-import { getPracticeLog } from './practiceLog';
-import { getPracticeSettings } from './practiceSettings';
+import { todaysPractice } from '../../../shared/practicePlan';
 import { getJournalToday } from '../utils/streaks';
 import { getTimeZone, isValidTimeZone, timeZoneCity, zoneOffsetMs } from '../../../shared/timezone';
 import type { NotificationPermission } from '../state/reminderStatus';
@@ -144,13 +142,11 @@ export function applyReminder(
 
     // Uses the cached journal (server copy + riffs waiting to upload): no network needed.
     const journal = await loadJournal({ network: false });
-    // The main exercise of the day the next reminder is for: today, or tomorrow once today is recorded
-    const [log, { levelChoice }] = await Promise.all([getPracticeLog(), getPracticeSettings()]);
+    // The exercise the next reminder is for: today's, or tomorrow's once today is recorded
+    const practice = todaysPractice(journal.riffs);
     const recordedToday = journal.streaks.lastRecordedDate === getJournalToday();
-    const day = new Date(Date.now() + (recordedToday ? 24 * 60 * 60 * 1000 : 0));
-    const session = todaysSession(journal.riffs, { now: day, log, choice: levelChoice });
     const plan = planReminders({
-      exercise: session.steps.find((s) => s.slot === 'main')?.prompt.title,
+      exercise: (recordedToday ? practice.next : practice.prompt).title,
       hour: settings.hour,
       minute: settings.minute,
       currentStreak: journal.streaks.currentStreak,

@@ -39,8 +39,6 @@ import {
 } from '../../src/state/reminderStatus';
 import { DEFAULT_REMINDER } from '../../src/constants/config';
 import { updatePracticeSettings, usePracticeSettings } from '../../src/services/practiceSettings';
-import { LEVELS, currentLevel } from '../../../shared/practicePlan';
-import { useJournal } from '../../src/hooks/useJournal';
 
 const CONNECTION_COLORS: Record<ConnectionStatus, string> = {
   checking: Colors.textMuted,
@@ -175,10 +173,6 @@ export default function SettingsScreen() {
   const timeLabel = reminderTimeLabel(saved.hour, saved.minute);
   const reminder = deriveReminderStatus(saved.enabled, permission, timeLabel);
   const practice = usePracticeSettings();
-  const journalView = useJournal();
-  const level = currentLevel(journalView.status === 'ready' ? journalView.journal.riffs : [], practice.levelChoice);
-  const setLevel = (n: number) =>
-    updatePracticeSettings({ levelChoice: { level: Math.min(LEVELS.length, Math.max(1, n)), setAt: new Date().toISOString() } });
   const setGoal = (goal: number) => updatePracticeSettings({ weeklyGoal: Math.min(7, Math.max(1, goal)) });
 
   return (
@@ -223,35 +217,6 @@ export default function SettingsScreen() {
         {/* Practice */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Practice</Text>
-          <View style={styles.settingRow}>
-            <View style={styles.settingText}>
-              <Text style={styles.settingLabel}>{`Level ${level}, ${LEVELS[level - 1].name}`}</Text>
-              <Text style={styles.settingHint}>{LEVELS[level - 1].about}. Moves up by itself when your takes are clean.</Text>
-            </View>
-            <View style={styles.stepper}>
-              <Pressable
-                style={styles.stepButton}
-                onPress={() => setLevel(level - 1)}
-                disabled={level <= 1}
-                android_ripple={{ color: Colors.ripple, borderless: true }}
-                accessibilityRole="button"
-                accessibilityLabel="Level down"
-              >
-                <Text style={[styles.stepText, level <= 1 && styles.stepTextDisabled]}>−</Text>
-              </Pressable>
-              <Text style={styles.stepValue}>{level}</Text>
-              <Pressable
-                style={styles.stepButton}
-                onPress={() => setLevel(level + 1)}
-                disabled={level >= LEVELS.length}
-                android_ripple={{ color: Colors.ripple, borderless: true }}
-                accessibilityRole="button"
-                accessibilityLabel="Level up"
-              >
-                <Text style={[styles.stepText, level >= LEVELS.length && styles.stepTextDisabled]}>+</Text>
-              </Pressable>
-            </View>
-          </View>
           <View style={styles.settingRow}>
             <View style={styles.settingText}>
               <Text style={styles.settingLabel}>Weekly goal</Text>

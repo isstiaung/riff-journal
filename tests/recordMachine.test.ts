@@ -77,14 +77,3 @@ test('practice exercise: opens ready, then counts in before recording', () => {
   // BEAT outside a count-in is ignored
   assert.equal(recordReducer(s, { type: 'BEAT' }), s);
 });
-
-test('playing along: from ready, no microphone, back to ready, nothing to review', () => {
-  const practising = recordReducer(readyRecordState, { type: 'PRACTISE' });
-  assert.equal(practising.kind, 'practising');
-  assert.equal(isCapturing(practising), false);
-  assert.equal(recordReducer(practising, { type: 'STARTED' }), practising);
-  assert.equal(recordReducer(practising, { type: 'STOP' }), practising);
-  assert.deepEqual(recordReducer(practising, { type: 'PRACTISE_DONE' }), readyRecordState);
-  const recording = run([{ type: 'STARTED' }]);
-  assert.equal(recordReducer(recording, { type: 'PRACTISE' }), recording);
-});

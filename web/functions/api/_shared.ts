@@ -28,8 +28,6 @@ export interface Riff {
   bpm?: number;
   /** Practice-plan exercise this riff was recorded for (shared/practicePlan.ts) */
   promptId?: string;
-  /** The player's own verdict on a practice take */
-  clean?: boolean;
 }
 
 export interface Metadata {

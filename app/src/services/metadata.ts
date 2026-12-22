@@ -14,8 +14,6 @@ export interface Riff {
   bpm?: number;
   /** Practice-plan exercise (shared/practicePlan.ts) */
   promptId?: string;
-  /** Your own verdict after a practice take; moves the tempo and the level */
-  clean?: boolean;
 }
 
 export interface Streaks {

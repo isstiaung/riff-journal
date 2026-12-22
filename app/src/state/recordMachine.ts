@@ -3,9 +3,6 @@
 // exercise, set the tempo, then Start), and its takes begin with a count-in. `idle` with a notice
 // is reached after something stopped the take (too short, no mic permission, mic busy).
 //
-// From `idle` an exercise can also be played along to without the microphone: PRACTISE, then
-// PRACTISE_DONE goes back to `idle`. It has no time limit and leaves nothing to review.
-//
 //   starting ──STARTED──▶ recording ──STOP──▶ stopping ──STOPPED (long enough)──▶ review ──SAVE──▶ saving
 //      │  │                   ▲                   │                                ▲            │
 //      │  └─COUNT_IN─▶ countIn┘ (BEAT ×n, then STARTED)                            └─SAVE_FAILED─┘
@@ -32,8 +29,6 @@ export type RecordState =
   /** Mic ready, metronome counting in; `beat` is 1-based */
   | { kind: 'countIn'; beat: number }
   | { kind: 'idle'; notice: RecordNotice | null }
-  /** Playing along to the click and cues; the microphone is off */
-  | { kind: 'practising' }
   | { kind: 'recording' }
   | { kind: 'stopping' }
   | { kind: 'review'; uri: string; durationMs: number }
@@ -41,8 +36,6 @@ export type RecordState =
 
 export type RecordEvent =
   | { type: 'START' }
-  | { type: 'PRACTISE' }
-  | { type: 'PRACTISE_DONE' }
   | { type: 'COUNT_IN' }
   | { type: 'BEAT' }
   | { type: 'STARTED' }
@@ -59,12 +52,7 @@ export const readyRecordState: RecordState = { kind: 'idle', notice: null };
 export function recordReducer(state: RecordState, event: RecordEvent): RecordState {
   switch (state.kind) {
     case 'idle':
-      if (event.type === 'START') return { kind: 'starting' };
-      if (event.type === 'PRACTISE') return { kind: 'practising' };
-      return state;
-
-    case 'practising':
-      return event.type === 'PRACTISE_DONE' ? { kind: 'idle', notice: null } : state;
+      return event.type === 'START' ? { kind: 'starting' } : state;
 
     case 'starting':
       if (event.type === 'STARTED') return { kind: 'recording' };
