@@ -22,5 +22,6 @@ export function fitRiffToLimits(riff: Riff): Riff {
     // Optional practice fields: drop anything the API would refuse rather than lose the riff
     bpm: Number.isInteger(riff.bpm) && riff.bpm! >= 20 && riff.bpm! <= 300 ? riff.bpm : undefined,
     promptId: typeof riff.promptId === 'string' && /^[a-z0-9-]{1,40}$/.test(riff.promptId) ? riff.promptId : undefined,
+    clean: typeof riff.clean === 'boolean' ? riff.clean : undefined,
   };
 }
