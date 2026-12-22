@@ -75,15 +75,15 @@ export function CueStage({ prompt, beat }: { prompt: PracticePrompt; beat: numbe
       <View style={styles.block}>
         <View style={styles.cueRow}>
           <View style={styles.cueNow}>
-            <Text style={styles.cueChord} numberOfLines={1} adjustsFontSizeToFit>{step.chord}</Text>
+            <Text maxFontSizeMultiplier={1.15} style={styles.cueChord} numberOfLines={1} adjustsFontSizeToFit>{step.chord}</Text>
             <ChordDiagram name={step.chord!} width={168} showName={false} />
           </View>
           {change?.step.chord && (
             <View style={styles.cueNext}>
-              <Text style={[styles.nextLabel, started && change.inBeats === 1 && styles.nextSoon]}>
+              <Text maxFontSizeMultiplier={1.15} style={[styles.nextLabel, started && change.inBeats === 1 && styles.nextSoon]}>
                 {started ? `Next in ${change.inBeats}` : 'Then'}
               </Text>
-              <Text style={styles.nextChord} numberOfLines={1} adjustsFontSizeToFit>{change.step.chord}</Text>
+              <Text maxFontSizeMultiplier={1.15} style={styles.nextChord} numberOfLines={1} adjustsFontSizeToFit>{change.step.chord}</Text>
               <ChordDiagram name={change.step.chord} width={92} showName={false} />
             </View>
           )}
@@ -97,10 +97,10 @@ export function CueStage({ prompt, beat }: { prompt: PracticePrompt; beat: numbe
   return (
     <View style={styles.block}>
       <View style={styles.noteHeader}>
-        <Text style={single ? styles.noteText : styles.cueLabel} numberOfLines={1} adjustsFontSizeToFit>
+        <Text maxFontSizeMultiplier={1.15} style={single ? styles.noteText : styles.cueLabel} numberOfLines={1} adjustsFontSizeToFit>
           {stepTitle(step)}
         </Text>
-        <Text style={styles.nextLine} numberOfLines={1}>
+        <Text maxFontSizeMultiplier={1.15} style={styles.nextLine} numberOfLines={1}>
           {single || !change ? ' ' : `${stepTitle(change.step)} in ${change.inBeats}`}
         </Text>
       </View>

@@ -39,7 +39,7 @@ import {
 } from '../../src/state/reminderStatus';
 import { DEFAULT_REMINDER } from '../../src/constants/config';
 import { updatePracticeSettings, usePracticeSettings } from '../../src/services/practiceSettings';
-import { LEVELS, currentLevel } from '../../../shared/practicePlan';
+import { LEVELS, todaysSession } from '../../../shared/practicePlan';
 import { useJournal } from '../../src/hooks/useJournal';
 
 const CONNECTION_COLORS: Record<ConnectionStatus, string> = {
@@ -176,7 +176,8 @@ export default function SettingsScreen() {
   const reminder = deriveReminderStatus(saved.enabled, permission, timeLabel);
   const practice = usePracticeSettings();
   const journalView = useJournal();
-  const level = currentLevel(journalView.status === 'ready' ? journalView.journal.riffs : [], practice.levelChoice);
+  // The same level Home shows: one finished today opens the next tomorrow
+  const { level } = todaysSession(journalView.status === 'ready' ? journalView.journal.riffs : [], { choice: practice.levelChoice });
   const setLevel = (n: number) =>
     updatePracticeSettings({ levelChoice: { level: Math.min(LEVELS.length, Math.max(1, n)), setAt: new Date().toISOString() } });
   const setGoal = (goal: number) => updatePracticeSettings({ weeklyGoal: Math.min(7, Math.max(1, goal)) });
