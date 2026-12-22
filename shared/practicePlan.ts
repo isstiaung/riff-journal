@@ -339,7 +339,7 @@ export const PRACTICE_PLAN: PracticePrompt[] = [
   {
     id: 'travis-changes', level: 4, slot: 'main', tag: 'fingerpicking', bpm: 56, target: 76,
     title: 'Travis picking: C to Am',
-    how: 'Two bars each. Only two fingers move between the chords, and the thumb never stops.',
+    how: 'Two bars each. Only your ring finger moves between the chords, and the thumb never stops.',
     steps: [...travisC, ...travisC, ...travisAm, ...travisAm],
   },
   {
@@ -485,7 +485,7 @@ export function levelProgress(riffs: PlanRiff[], level: number, choice: LevelCho
   }
   const mains = PRACTICE_PLAN.filter((p) => p.level === level && p.slot === 'main');
   const times = mains
-    .map((p) => riffs.filter((r) => passes(p, r)).map((r) => new Date(r.recordedAt).toISOString()).sort()[0])
+    .map((p) => riffs.filter((r) => passes(p, r) && journalDay(r.recordedAt)).map((r) => new Date(r.recordedAt).toISOString()).sort()[0])
     .filter((t): t is string => !!t)
     .sort();
   const needed = mains.length - 1;
@@ -555,7 +555,10 @@ export function todaysSession(riffs: PlanRiff[], { now = new Date(), log = [], c
         last: lastDay.get(prompt.id) ?? '',
       }))
       .sort((a, b) => a.finished - b.finished || a.last.localeCompare(b.last) || a.order - b.order);
-    const prompt = candidates[Math.max(0, skips[slot] ?? 0) % candidates.length].prompt;
+    const skipped = Math.max(0, skips[slot] ?? 0) % candidates.length;
+    // Swaps aren't remembered after a restart, so an exercise already played today keeps its place
+    const played = skipped === 0 ? candidates.find((c) => doneToday.has(c.prompt.id)) : undefined;
+    const { prompt } = played ?? candidates[skipped];
     return { slot, prompt, doneToday: doneToday.has(prompt.id) };
   });
 

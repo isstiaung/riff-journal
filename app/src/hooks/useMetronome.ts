@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
+import { nextBeat } from '../utils/beatClock';
 
 // A small metronome for count-ins and practice: beat 1 of each bar is accented. Beats are scheduled
 // against the start time rather than chained intervals, so the tempo doesn't drift over a take.
@@ -55,7 +56,7 @@ export function useMetronome() {
       audibleRef.current = true;
       const run = runRef.current;
       const interval = 60_000 / bpm;
-      const startedAt = Date.now();
+      let startedAt = Date.now();
       let beat = 0;
       const tick = () => {
         if (runRef.current !== run) return;
@@ -63,7 +64,9 @@ export function useMetronome() {
         onBeat?.(beat);
         beat += 1;
         if (runRef.current !== run) return; // onBeat may have stopped it
-        timerRef.current = setTimeout(tick, Math.max(0, startedAt + beat * interval - Date.now()));
+        const next = nextBeat(startedAt, beat, interval, Date.now());
+        startedAt = next.startedAt;
+        timerRef.current = setTimeout(tick, next.delay);
       };
       tick();
     },

@@ -78,7 +78,7 @@ export default function HomeScreen() {
     setPicked(null);
   }, [week?.days.find((d) => d.isToday)?.day, session?.level]);
   // Finishing a step moves on to the next one
-  useEffect(() => setPicked(null), [session?.current]);
+  useEffect(() => setPicked(null), [session?.steps.filter((s) => s.doneToday).length]);
 
   const startPractice = () => {
     if (!practice) return;

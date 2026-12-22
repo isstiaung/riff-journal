@@ -7,6 +7,7 @@ import {
   TextInput,
   ScrollView,
   Alert,
+  AppState,
   BackHandler,
   KeyboardAvoidingView,
   Linking,
@@ -252,10 +253,21 @@ export default function RecordScreen() {
   }, [metronome, prompt, send]);
 
   /** Free-time exercises have no click to play along to: you say when you've done them. */
+  const leavingRef = useRef(false); // a second tap must not also close Home
   const markDone = async () => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
     if (prompt) await logPractice(prompt.id);
     router.back();
   };
+
+  // Switching to another app ends the play-along, so time away never counts as practice
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'background') stopPlayAlong();
+    });
+    return () => sub.remove();
+  }, [stopPlayAlong]);
 
   // Both hands are on the guitar, so the screen has to stay on by itself.
   const awake = state.kind === 'practising' || isCapturing(state);
