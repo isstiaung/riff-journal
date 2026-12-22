@@ -593,16 +593,19 @@ export default function RecordScreen() {
                     return (
                       <Pressable
                         key={String(value)}
-                        style={[styles.verdictOption, on && styles.tagChipSelected]}
+                        style={styles.verdictOption}
                         onPress={() => {
                           Haptics.selectionAsync();
                           setClean(on ? null : value);
                         }}
-                        android_ripple={{ color: Colors.ripple }}
+                        android_ripple={{ color: Colors.ripple, foreground: true }}
                         accessibilityRole="radio"
                         accessibilityState={{ checked: on }}
                       >
-                        <Text style={[styles.verdictText, on && styles.tagChipTextSelected]}>{value ? 'Clean' : 'Not yet'}</Text>
+                        {/* The colour is on an inner view: Android doesn't repaint a rippling Pressable whose size stays the same */}
+                        <View style={[styles.verdictFill, on && styles.tagChipSelected]}>
+                          <Text style={[styles.verdictText, on && styles.verdictTextOn]}>{value ? 'Clean' : 'Not yet'}</Text>
+                        </View>
                       </Pressable>
                     );
                   })}
@@ -750,7 +753,7 @@ const styles = StyleSheet.create({
   exerciseTitle: {
     ...Type.title,
     fontSize: 44,
-    lineHeight: 46,
+    lineHeight: 54,
   },
   exerciseTitleSmall: {
     ...Type.heading,
@@ -782,12 +785,17 @@ const styles = StyleSheet.create({
   },
   verdictOption: {
     flex: 1,
-    minHeight: 56,
     borderRadius: 14,
+    overflow: 'hidden',
+  },
+  verdictFill: {
+    minHeight: 56,
     backgroundColor: Colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
+  },
+  verdictTextOn: {
+    color: Colors.onAccent,
   },
   verdictText: {
     ...Type.bodyBold,

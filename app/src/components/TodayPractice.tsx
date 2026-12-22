@@ -124,7 +124,7 @@ const styles = StyleSheet.create({
   title: {
     ...Type.title,
     fontSize: 40,
-    lineHeight: 42,
+    lineHeight: 49,
     marginTop: Spacing.md,
   },
   how: {
