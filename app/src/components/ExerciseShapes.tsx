@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Colors, Spacing, Type } from '../constants/theme';
 import { CHORDS, SCALES, chordNotes, describeNotes, type Note } from '../../../shared/shapes';
-import { cueAt, promptChords, type PracticePrompt, type Step } from '../../../shared/practicePlan';
+import { cueAt, nextChange, promptChords, stepName, type PracticePrompt, type Step } from '../../../shared/practicePlan';
 import ChordDiagram from './ChordDiagram';
 import Fretboard from './Fretboard';
 
@@ -57,7 +57,7 @@ export default function ExerciseShapes({ prompt }: { prompt: PracticePrompt }) {
 }
 
 function stepTitle(step: Step): string {
-  return step.label ?? step.chord ?? (step.notes ? describeNotes(step.notes) : '');
+  return stepName(step) ?? (step.notes ? describeNotes(step.notes) : '');
 }
 
 /** `beat` counts from the first beat after the count-in; below 0 it shows what you'll start on. */
@@ -66,10 +66,9 @@ export function CueStage({ prompt, beat }: { prompt: PracticePrompt; beat: numbe
   const started = beat >= 0;
   const cue = cueAt(prompt, Math.max(0, beat));
   if (!cue) return null;
-  const { step, next, beatsLeft } = cue;
+  const { step, next } = cue;
+  const change = nextChange(prompt, Math.max(0, beat));
   const chordOnly = !!step.chord && !step.notes;
-  const changes = (prompt.steps?.length ?? 0) > 1;
-  const nextName = stepTitle(next) === stepTitle(step) ? 'same again' : stepTitle(next);
 
   if (chordOnly && !prompt.scale) {
     return (
@@ -79,13 +78,13 @@ export function CueStage({ prompt, beat }: { prompt: PracticePrompt; beat: numbe
             <Text style={styles.cueChord} numberOfLines={1} adjustsFontSizeToFit>{step.chord}</Text>
             <ChordDiagram name={step.chord!} width={168} showName={false} />
           </View>
-          {changes && (
+          {change?.step.chord && (
             <View style={styles.cueNext}>
-              <Text style={[styles.nextLabel, started && beatsLeft === 1 && styles.nextSoon]}>
-                {started ? `Next in ${beatsLeft}` : 'Then'}
+              <Text style={[styles.nextLabel, started && change.inBeats === 1 && styles.nextSoon]}>
+                {started ? `Next in ${change.inBeats}` : 'Then'}
               </Text>
-              <Text style={styles.nextChord} numberOfLines={1} adjustsFontSizeToFit>{next.chord}</Text>
-              <ChordDiagram name={next.chord!} width={92} showName={false} />
+              <Text style={styles.nextChord} numberOfLines={1} adjustsFontSizeToFit>{change.step.chord}</Text>
+              <ChordDiagram name={change.step.chord} width={92} showName={false} />
             </View>
           )}
         </View>
@@ -102,7 +101,7 @@ export function CueStage({ prompt, beat }: { prompt: PracticePrompt; beat: numbe
           {stepTitle(step)}
         </Text>
         <Text style={styles.nextLine} numberOfLines={1}>
-          {single ? ' ' : `Next: ${nextName}`}
+          {single || !change ? ' ' : `${stepTitle(change.step)} in ${change.inBeats}`}
         </Text>
       </View>
       {notes.length > 0 && <Fretboard notes={notes} root={root} now={step.notes} next={next.notes} />}

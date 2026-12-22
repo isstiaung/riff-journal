@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CHORDS, SCALES, chordNotes, pitchClass, midi, type Note } from '../shared/shapes';
 import {
-  PRACTICE_PLAN, LEVELS, SLOTS, BEATS_PER_BAR, BPM_STEP, findPrompt, promptChords, cueAt, passes, levelProgress, currentLevel, todaysSession, suggestTempo, type PlanRiff,
+  PRACTICE_PLAN, LEVELS, SLOTS, BEATS_PER_BAR, BPM_STEP, findPrompt, promptChords, cueAt, nextChange, passes, levelProgress, currentLevel, todaysSession, suggestTempo, type PlanRiff,
 } from '../shared/practicePlan';
 import { journalDateTime, addDays } from '../shared/streaks';
 
@@ -104,6 +104,19 @@ test('cues follow the beat, announce the next change, and loop', () => {
   assert.deepEqual([at(15).step.chord, at(15).next.chord], ['Em', 'G']);
   assert.equal(at(16).step.chord, 'G');
   assert.equal(cueAt(findPrompt('barre-f')!, 0), null);
+});
+
+test('the next change skips repeats: a chord held for four bars counts down through all of them', () => {
+  const change = (id: string, beat: number) => {
+    const c = nextChange(findPrompt(id)!, beat);
+    return c && [c.step.chord ?? c.step.label, c.inBeats];
+  };
+  assert.deepEqual(change('twelve-bar', 0), ['D7', 16]);
+  assert.deepEqual(change('twelve-bar', 15), ['D7', 1]);
+  assert.deepEqual(change('twelve-bar', 44), ['A7', 4]); // the last E7 bar goes round to the top
+  assert.deepEqual(change('travis-changes', 0), ['Am', 8]);
+  assert.deepEqual(change('g-c-changes', 1), ['C', 1]);
+  assert.equal(change('strum-d-du-udu', 0), null);
 });
 
 test('a take finishes an exercise only when clean and at the target', () => {

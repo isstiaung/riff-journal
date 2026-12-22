@@ -146,19 +146,19 @@ export const PRACTICE_PLAN: PracticePrompt[] = [
   },
   {
     id: 'g-c-changes', level: 1, slot: 'main', tag: 'chords', bpm: 60, target: 80,
-    title: 'G ↔ C changes',
+    title: 'G\u00a0↔\u00a0C changes',
     how: 'Switch chords every two clicks. Lift all fingers together and land them together; speed comes later.',
     steps: each(2, 'G', 'C'),
   },
   {
     id: 'a-d-e-changes', level: 1, slot: 'main', tag: 'chords', bpm: 60, target: 80,
-    title: 'A – D – E',
-    how: 'Four strums each. Going from A to D and back, slide your fingers along instead of lifting them off.',
+    title: 'A\u00a0–\u00a0D\u00a0–\u00a0E',
+    how: 'Four strums each. From A to D, your ring finger stays on the B string and slides up one fret.',
     steps: each(4, 'A', 'D', 'A', 'E'),
   },
   {
     id: 'strum-d-du-udu', level: 1, slot: 'main', tag: 'strumming', bpm: 70, target: 90,
-    title: 'Strum: D · DU · UDU',
+    title: 'Strum: D\u00a0·\u00a0DU\u00a0·\u00a0UDU',
     how: 'Down, down-up, up-down-up on a G chord. Keep your hand moving down and up the whole time, even when it misses the strings.',
     steps: each(4, 'G'),
     strum: D_DU_UDU,
@@ -199,7 +199,7 @@ export const PRACTICE_PLAN: PracticePrompt[] = [
   },
   {
     id: 'strum-changes', level: 2, slot: 'main', tag: 'strumming', bpm: 70, target: 90,
-    title: 'Strum and change: G – C – D',
+    title: 'Strum and change: G\u00a0–\u00a0C\u00a0–\u00a0D',
     how: 'Use the D · DU · UDU pattern, one bar per chord, without stopping your strumming hand.',
     steps: each(4, 'G', 'C', 'D', 'G'),
     strum: D_DU_UDU,
@@ -218,7 +218,7 @@ export const PRACTICE_PLAN: PracticePrompt[] = [
   },
   {
     id: 'power-chords', level: 2, slot: 'main', tag: 'riff', bpm: 80, target: 100,
-    title: 'Power chords: E5 · G5 · A5',
+    title: 'Power chords: E5\u00a0·\u00a0G5\u00a0·\u00a0A5',
     how: 'Two-finger shapes on the low strings, palm-muted, two strums per click. Mute the strings you are not playing.',
     steps: each(4, 'E5', 'G5', 'A5', 'G5'),
   },
@@ -264,13 +264,13 @@ export const PRACTICE_PLAN: PracticePrompt[] = [
   },
   {
     id: 'am-f-c-g', level: 3, slot: 'main', tag: 'chords', bpm: 60, target: 80,
-    title: 'Am – F – C – G',
+    title: 'Am\u00a0–\u00a0F\u00a0–\u00a0C\u00a0–\u00a0G',
     how: 'One bar each, four strums per bar, with the full F. Use the small F if your hand gets tired.',
     steps: each(4, 'Am', 'F', 'C', 'G'),
   },
   {
     id: 'bm-changes', level: 3, slot: 'main', tag: 'chords', bpm: 60, target: 80,
-    title: 'Bm – G – D – A',
+    title: 'Bm\u00a0–\u00a0G\u00a0–\u00a0D\u00a0–\u00a0A',
     how: 'Bm is an Am shape moved up behind a barre at the 2nd fret. Roll the index finger slightly onto its side.',
     steps: each(4, 'Bm', 'G', 'D', 'A'),
   },
@@ -319,20 +319,20 @@ export const PRACTICE_PLAN: PracticePrompt[] = [
   },
   {
     id: 'barre-moves', level: 4, slot: 'main', tag: 'chords', bpm: 60, target: 80,
-    title: 'Moving barres: F – G – A',
+    title: 'Moving barres: F\u00a0–\u00a0G\u00a0–\u00a0A',
     how: 'One shape, three chords. Loosen your grip to slide, and keep the shape in your hand while it moves.',
     steps: each(4, 'F', 'G barre', 'A barre', 'G barre'),
   },
   {
     id: 'strum-barre', level: 4, slot: 'main', tag: 'strumming', bpm: 70, target: 90,
-    title: 'Strum with a barre: Am – F – C – G',
+    title: 'Strum with a barre: Am\u00a0–\u00a0F\u00a0–\u00a0C\u00a0–\u00a0G',
     how: 'The D · DU · UDU pattern over real song changes. Move to the F early if you need to; never stop the strumming hand.',
     steps: each(4, 'Am', 'F', 'C', 'G'),
     strum: D_DU_UDU,
   },
   {
     id: 'twelve-bar', level: 4, slot: 'main', tag: 'chords', bpm: 80, target: 100,
-    title: '12-bar blues: A7 – D7 – E7',
+    title: '12-bar blues: A7\u00a0–\u00a0D7\u00a0–\u00a0E7',
     how: 'Four strums per bar for all twelve bars. Learn to feel where the change comes instead of counting it.',
     steps: BLUES,
   },
@@ -396,6 +396,26 @@ export function cueAt(prompt: PracticePrompt, beat: number): Cue | null {
   let index = 0;
   while (left >= steps[index].beats) left -= steps[index++].beats;
   return { index, step: steps[index], next: steps[(index + 1) % steps.length], beatsLeft: steps[index].beats - left };
+}
+
+/** What a step is called on screen: its label or chord. Null for plain notes. */
+export const stepName = (step: Step): string | null => step.label ?? step.chord ?? null;
+
+/**
+ * The next step with a different name, and in how many clicks. A chord held for several bars counts
+ * down to the real change, not to itself. Null when the exercise stays on one thing.
+ */
+export function nextChange(prompt: PracticePrompt, beat: number): { step: Step; inBeats: number } | null {
+  const cue = cueAt(prompt, beat);
+  if (!cue || !prompt.steps) return null;
+  const { steps } = prompt;
+  let inBeats = cue.beatsLeft;
+  for (let i = 1; i < steps.length; i++) {
+    const step = steps[(cue.index + i) % steps.length];
+    if (stepName(step) !== stepName(cue.step)) return { step, inBeats };
+    inBeats += step.beats;
+  }
+  return null;
 }
 
 // ── Progress ────────────────────────────────────────────────────────────────
