@@ -69,3 +69,17 @@ export function pitchClass(note: Note): number {
 export function chordNotes(shape: ChordShape): Note[] {
   return shape.frets.flatMap((fret, i): Note[] => (fret === null ? [] : [[6 - i, fret]]));
 }
+
+export const STRING_NAMES: Record<number, string> = { 6: 'low E', 5: 'A', 4: 'D', 3: 'G', 2: 'B', 1: 'high e' };
+
+/** "A string, fret 3", "D string, frets 5 then 7", "D string open, then B string, fret 1" */
+export function describeNotes(notes: Note[]): string {
+  const where = ([string, fret]: Note) => `${STRING_NAMES[string]} string${fret === 0 ? ' open' : `, fret ${fret}`}`;
+  if (notes.length === 2 && notes[0][0] === notes[1][0]) {
+    const [[string, a], [, b]] = notes;
+    if (a === b) return where(notes[0]) + ', twice';
+    if (a > 0 && b > 0) return `${STRING_NAMES[string]} string, frets ${a} then ${b}`;
+  }
+  const text = notes.map(where).join(', then ');
+  return text;
+}
