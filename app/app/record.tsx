@@ -15,6 +15,7 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   useAudioRecorder,
@@ -33,7 +34,9 @@ import { loadJournal } from '../src/services/journal';
 import { getPracticeSettings } from '../src/services/practiceSettings';
 import { announce } from '../src/services/celebrationStore';
 import { celebrationFor } from '../src/utils/celebration';
-import { findPrompt, suggestTempo } from '../../shared/practicePlan';
+import { SLOT_INFO, findPrompt, nextTempo, suggestTempo } from '../../shared/practicePlan';
+import { logPractice } from '../src/services/practiceLog';
+import ExerciseShapes, { CueStage } from '../src/components/ExerciseShapes';
 import { useMetronome, BEATS_PER_BAR } from '../src/hooks/useMetronome';
 import { refreshReminders } from '../src/services/notifications';
 import { getJournalToday } from '../src/utils/streaks';
@@ -62,6 +65,8 @@ const WAVE_BARS = 30;
 const MIN_BPM = 40;
 const MAX_BPM = 200;
 const BPM_STEP = 2;
+/** Playing along this long counts as having practised the exercise */
+const PRACTISED_MS = 30_000;
 
 const TITLES = {
   starting: 'Getting ready',
@@ -69,6 +74,7 @@ const TITLES = {
   recording: 'Recording',
   stopping: 'Recording',
   idle: 'Record a riff',
+  practising: 'Play along',
   review: 'Your take',
   saving: 'Saving…',
 } as const;
@@ -105,7 +111,11 @@ export default function RecordScreen() {
     return Number.isInteger(asked) && asked >= MIN_BPM && asked <= MAX_BPM ? asked : prompt.bpm;
   });
   const [lastTempo, setLastTempo] = useState<string | null>(null);
-  const [pulse, setPulse] = useState(-1); // beat within the bar, for the visual metronome
+  const [beat, setBeat] = useState(-1); // beats since the first click, count-in included; -1 when stopped
+  const pulse = beat < 0 ? -1 : beat % BEATS_PER_BAR;
+  const cueBeat = beat - BEATS_PER_BAR; // 0 on the first beat after the count-in
+  const [practisedMs, setPractisedMs] = useState(0); // the last play-along, 0 before the first
+  const [clean, setClean] = useState<boolean | null>(null);
   const metronome = useMetronome();
   const bpmRef = useRef(bpm);
   bpmRef.current = bpm;
@@ -184,10 +194,10 @@ export default function RecordScreen() {
           const kind = stateRef.current.kind;
           if (kind !== 'countIn' && kind !== 'recording') {
             metronome.stop();
-            setPulse(-1);
+            setBeat(-1);
             return;
           }
-          setPulse(beat % BEATS_PER_BAR);
+          setBeat(beat);
           if (beat > 0 && beat < BEATS_PER_BAR) send({ type: 'BEAT' });
           if (beat === BEATS_PER_BAR) {
             if (!clickWhileRecording) metronome.setAudible(false);
@@ -217,10 +227,50 @@ export default function RecordScreen() {
     if (send({ type: 'START' })) beginRecording();
   };
 
+  /** Play along: the click and the cues, for as long as you like, with the microphone off. */
+  const startPlayAlong = () => {
+    if (!bpm || !send({ type: 'PRACTISE' })) return;
+    enterPlaybackMode().catch(() => undefined);
+    metronome.start({
+      bpm,
+      onBeat: (b) => {
+        if (stateRef.current.kind === 'practising') setBeat(b);
+        else metronome.stop();
+      },
+    });
+  };
+
+  const beatRef = useRef(beat);
+  beatRef.current = beat;
+  const stopPlayAlong = useCallback(() => {
+    if (!send({ type: 'PRACTISE_DONE' })) return;
+    metronome.stop();
+    const playedMs = Math.max(0, beatRef.current - BEATS_PER_BAR + 1) * (60_000 / (bpmRef.current || 60));
+    setBeat(-1);
+    setPractisedMs(playedMs);
+    if (prompt && playedMs >= PRACTISED_MS) logPractice(prompt.id);
+  }, [metronome, prompt, send]);
+
+  /** Free-time exercises have no click to play along to: you say when you've done them. */
+  const markDone = async () => {
+    if (prompt) await logPractice(prompt.id);
+    router.back();
+  };
+
+  // Both hands are on the guitar, so the screen has to stay on by itself.
+  const awake = state.kind === 'practising' || isCapturing(state);
+  useEffect(() => {
+    if (!awake) return;
+    activateKeepAwakeAsync('practice').catch(() => undefined);
+    return () => {
+      deactivateKeepAwake('practice').catch(() => undefined);
+    };
+  }, [awake]);
+
   const stopRecording = useCallback(async () => {
     if (!send({ type: 'STOP' })) return;
     metronome.stop();
-    setPulse(-1);
+    setBeat(-1);
     // Read the duration first: the native recorder resets it to 0 when stopped.
     const durationMs = Math.max(recorder.getStatus().durationMillis, lastDurationRef.current);
     const uri = fileUriRef.current;
@@ -273,6 +323,10 @@ export default function RecordScreen() {
   const handleClose = useCallback(() => {
     const kind = stateRef.current.kind;
     if (kind === 'saving') return;
+    if (kind === 'practising') {
+      stopPlayAlong();
+      return;
+    }
     if (kind !== 'review') {
       leave();
       return;
@@ -281,7 +335,7 @@ export default function RecordScreen() {
       { text: 'Keep', style: 'cancel' },
       { text: 'Discard', style: 'destructive', onPress: leave },
     ]);
-  }, [leave, stateRef]);
+  }, [leave, stateRef, stopPlayAlong]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -333,12 +387,13 @@ export default function RecordScreen() {
       note: note.trim(),
       ...(prompt ? { promptId: prompt.id } : {}),
       ...(bpm ? { bpm } : {}),
+      ...(prompt && clean !== null ? { clean } : {}),
     };
 
     // What to say on Home afterwards, from the journal as it was before this riff
     const celebration = await Promise.all([loadJournal({ network: false }), getPracticeSettings()])
       .then(([journal, settings]) =>
-        celebrationFor({ before: journal.riffs, riff, storedLongest: journal.streaks.longestStreak, weeklyGoal: settings.weeklyGoal })
+        celebrationFor({ before: journal.riffs, riff, storedLongest: journal.streaks.longestStreak, weeklyGoal: settings.weeklyGoal, levelChoice: settings.levelChoice })
       )
       .catch(() => null);
 
@@ -372,8 +427,16 @@ export default function RecordScreen() {
   const elapsed = state.kind === 'recording' ? recorderState.durationMillis : 0;
   const remainingSecs = Math.max(0, Math.ceil((MAX_RECORDING_MS - elapsed) / 1000));
   const customSelected = selectedTags.filter((t) => !(TAGS as readonly string[]).includes(t));
-  const showExercise = prompt && (capturing || state.kind === 'idle');
-  const startLabel = state.kind === 'idle' && state.notice ? 'Try again' : bpm !== null ? 'Start with count-in' : prompt ? 'Start recording' : 'Record';
+  const practising = state.kind === 'practising';
+  const playing = capturing || practising;
+  const hasCues = !!prompt?.steps && bpm !== null;
+  const startLabel = state.kind === 'idle' && state.notice ? 'Try again' : prompt ? 'Record a take' : 'Record';
+  const playedText = formatDuration(Math.round((Math.max(0, cueBeat) * 60) / (bpm || 60)));
+  const minutes = prompt ? SLOT_INFO[prompt.slot].minutes : 0;
+  const readyHint =
+    practisedMs >= PRACTISED_MS
+      ? `Played for ${formatDuration(Math.round(practisedMs / 1000))}. Record a take when it feels right.`
+      : (lastTempo ?? 'Slow and clean beats fast and messy.');
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
@@ -385,29 +448,34 @@ export default function RecordScreen() {
           hitSlop={8}
           android_ripple={{ color: Colors.ripple, borderless: true }}
           accessibilityRole="button"
-          accessibilityLabel={state.kind === 'review' ? 'Discard take' : 'Close'}
+          accessibilityLabel={state.kind === 'review' ? 'Discard take' : practising ? 'Stop playing along' : 'Close'}
         >
           <Ionicons name="close" size={26} color={Colors.text} />
         </Pressable>
         <Text style={styles.headerTitle} numberOfLines={1}>
-          {prompt && ready ? "Today's practice" : TITLES[state.kind]}
+          {prompt && ready ? SLOT_INFO[prompt.slot].label : TITLES[state.kind]}
         </Text>
         <View style={styles.headerSpacer} />
       </View>
 
-      {(capturing || state.kind === 'idle') && (
+      {(playing || state.kind === 'idle') && (
         <>
           <ScrollView style={styles.flex} contentContainerStyle={styles.stage} bounces={false}>
-            {showExercise && (
+            {prompt && (
               <View style={styles.exercise}>
-                <Text style={styles.exerciseTitle}>{prompt.title}</Text>
-                <Text style={styles.exerciseHow} numberOfLines={capturing ? 3 : undefined}>
-                  {prompt.how}
-                </Text>
+                <Text style={playing && hasCues ? styles.exerciseTitleSmall : styles.exerciseTitle}>{prompt.title}</Text>
+                {!(playing && hasCues) && (
+                  <Text style={styles.exerciseHow} numberOfLines={playing ? 3 : undefined}>
+                    {prompt.how}
+                  </Text>
+                )}
+                {!playing && <ExerciseShapes prompt={prompt} />}
+                {playing && !hasCues && <ExerciseShapes prompt={prompt} />}
               </View>
             )}
+            {prompt && playing && hasCues && <CueStage prompt={prompt} beat={cueBeat} />}
 
-            <View style={styles.centre}>
+            <View style={[styles.centre, playing && hasCues && styles.centreCompact]}>
               {ready && bpm !== null ? (
                 // Tempo, set before starting
                 <View style={styles.tempo}>
@@ -419,7 +487,7 @@ export default function RecordScreen() {
                     </View>
                     <StepButton icon="add" label="Faster" onPress={() => changeBpm(BPM_STEP)} />
                   </View>
-                  <Text style={styles.tempoHint}>{lastTempo ?? 'Slow and clean beats fast and messy.'}</Text>
+                  <Text style={styles.tempoHint}>{readyHint}</Text>
                 </View>
               ) : state.kind === 'idle' ? (
                 <View style={styles.noticeBox}>
@@ -427,6 +495,14 @@ export default function RecordScreen() {
                   {state.notice?.kind === 'permissionDenied' && (
                     <Button label="Open Android settings" onPress={() => Linking.openSettings()} variant="ghost" />
                   )}
+                </View>
+              ) : hasCues ? (
+                // The cues are the big thing here; the beat and the time sit under them
+                <View style={styles.beatBlock}>
+                  <Inlays pulse={pulse} />
+                  <Text style={styles.unit}>
+                    {cueBeat < 0 ? 'Get ready' : practising ? `${playedText} of about ${minutes} min, ${bpm} bpm` : `${remainingSecs}s left, ${bpm} bpm`}
+                  </Text>
                 </View>
               ) : bpm !== null ? (
                 // Count-in and a metronome take: the beat, big enough to see from the music stand
@@ -467,7 +543,20 @@ export default function RecordScreen() {
 
           <View style={styles.footerSingle}>
             {state.kind === 'idle' ? (
-              <Button label={startLabel} onPress={retry} variant="primary" size="hero" />
+              prompt && ready ? (
+                <View style={styles.actions}>
+                  <Button label={startLabel} onPress={retry} variant="secondary" size="hero" accessibilityHint="Counts in, then records up to 30 seconds" />
+                  {hasCues ? (
+                    <Button label="Play along" onPress={startPlayAlong} variant="primary" size="hero" style={styles.save} accessibilityHint="Click and cues, without recording" />
+                  ) : (
+                    <Button label="Done" onPress={markDone} variant="primary" size="hero" style={styles.save} accessibilityHint="Ticks this step for today without recording" />
+                  )}
+                </View>
+              ) : (
+                <Button label={startLabel} onPress={retry} variant="primary" size="hero" />
+              )
+            ) : practising ? (
+              <Button label="Stop" icon={<Ionicons name="stop" size={20} color={Colors.text} />} onPress={stopPlayAlong} variant="secondary" size="hero" />
             ) : (
               <Button
                 label="Stop"
@@ -494,6 +583,43 @@ export default function RecordScreen() {
               variant="outline"
               size="large"
             />
+
+            {prompt && (
+              <>
+                <Text style={styles.sectionLabel}>Was that clean?</Text>
+                <View style={styles.verdict}>
+                  {[true, false].map((value) => {
+                    const on = clean === value;
+                    return (
+                      <Pressable
+                        key={String(value)}
+                        style={[styles.verdictOption, on && styles.tagChipSelected]}
+                        onPress={() => {
+                          Haptics.selectionAsync();
+                          setClean(on ? null : value);
+                        }}
+                        android_ripple={{ color: Colors.ripple }}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: on }}
+                      >
+                        <Text style={[styles.verdictText, on && styles.tagChipTextSelected]}>{value ? 'Clean' : 'Not yet'}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Text style={styles.verdictHint}>
+                  {clean === null
+                    ? 'No buzzing, no stopping, and on the click.'
+                    : !clean
+                      ? bpm
+                        ? `Same tempo next time, ${bpm} bpm.`
+                        : 'It comes round again.'
+                      : bpm && prompt.target && bpm < prompt.target
+                        ? `Next time ${nextTempo(prompt, bpm)} bpm. Done at ${prompt.target}.`
+                        : 'That finishes this exercise.'}
+                </Text>
+              </>
+            )}
 
             <Text style={styles.sectionLabel}>Tags, if you like</Text>
             <View style={styles.tagGrid}>
@@ -626,6 +752,11 @@ const styles = StyleSheet.create({
     fontSize: 44,
     lineHeight: 46,
   },
+  exerciseTitleSmall: {
+    ...Type.heading,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+  },
   exerciseHow: {
     ...Type.body,
     fontSize: 20,
@@ -637,6 +768,33 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     minHeight: 220,
+  },
+  centreCompact: {
+    minHeight: 110,
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  verdict: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  verdictOption: {
+    flex: 1,
+    minHeight: 56,
+    borderRadius: 14,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  verdictText: {
+    ...Type.bodyBold,
+  },
+  verdictHint: {
+    ...Type.small,
+    marginTop: Spacing.sm,
   },
   tempo: {
     alignItems: 'center',

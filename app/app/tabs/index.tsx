@@ -12,7 +12,8 @@ import { describeUploadStatus, type UploadStatus } from '../../src/state/uploadS
 import { formatCount, formatTotalTime, plural } from '../../src/utils/format';
 import { pickThenAndNow } from '../../../shared/compare';
 import { weekProgress } from '../../../shared/calendar';
-import { todaysPractice, suggestTempo } from '../../../shared/practicePlan';
+import { todaysSession, suggestTempo, type Slot } from '../../../shared/practicePlan';
+import { usePracticeLog } from '../../src/services/practiceLog';
 import { usePracticeSettings } from '../../src/services/practiceSettings';
 import { subscribeToCelebrations, takeCelebration } from '../../src/services/celebrationStore';
 import type { Celebration } from '../../src/utils/celebration';
@@ -49,10 +50,14 @@ export default function HomeScreen() {
   const pair = useMemo(() => (journal ? pickThenAndNow(journal.riffs) : null), [journal]);
 
   const streaks = journal?.streaks;
-  const { weeklyGoal } = usePracticeSettings();
+  const { weeklyGoal, levelChoice } = usePracticeSettings();
+  const log = usePracticeLog();
   const week = useMemo(() => (journal ? weekProgress(journal.riffs) : null), [journal]);
-  const [skip, setSkip] = useState(0);
-  const practice = useMemo(() => (journal ? todaysPractice(journal.riffs, { skip }) : null), [journal, skip]);
+  const [skips, setSkips] = useState<Partial<Record<Slot, number>>>({});
+  const [picked, setPicked] = useState<number | null>(null); // a step tapped by hand
+  const session = useMemo(() => (journal ? todaysSession(journal.riffs, { log, choice: levelChoice, skips }) : null), [journal, log, levelChoice, skips]);
+  const selected = picked ?? session?.current ?? 0;
+  const practice = session?.steps[selected] ?? null;
   const tempo = useMemo(() => (journal && practice ? suggestTempo(practice.prompt, journal.riffs) : null), [journal, practice]);
 
   // The moment after a save, handed over by the Record screen
@@ -67,8 +72,13 @@ export default function HomeScreen() {
       return subscribeToCelebrations(show);
     }, [])
   );
-  // A new day resets "Something else"
-  useEffect(() => setSkip(0), [week?.days.find((d) => d.isToday)?.day]);
+  // A new day or a new level resets "Something else"
+  useEffect(() => {
+    setSkips({});
+    setPicked(null);
+  }, [week?.days.find((d) => d.isToday)?.day, session?.level]);
+  // Finishing a step moves on to the next one
+  useEffect(() => setPicked(null), [session?.current]);
 
   const startPractice = () => {
     if (!practice) return;
@@ -108,7 +118,18 @@ export default function HomeScreen() {
           <View style={styles.rule} />
 
           {/* What do I play today? */}
-          {practice && tempo && <TodayPractice today={practice} tempo={tempo} onAnother={() => setSkip((n) => n + 1)} />}
+          {session && practice && tempo && (
+            <TodayPractice
+              session={session}
+              selected={selected}
+              tempo={tempo}
+              onSelect={setPicked}
+              onAnother={() => {
+                setPicked(selected);
+                setSkips((s) => ({ ...s, [practice.slot]: (s[practice.slot] ?? 0) + 1 }));
+              }}
+            />
+          )}
 
           <View style={styles.rule} />
 
@@ -169,7 +190,7 @@ export default function HomeScreen() {
             size="hero"
             disabled={!practice}
             style={styles.primary}
-            accessibilityHint="Opens today's exercise with a count-in"
+            accessibilityHint="Opens the exercise, to play along to or record"
           />
         </View>
         {/* Fixed-height slot, so upload progress never moves the buttons. */}
