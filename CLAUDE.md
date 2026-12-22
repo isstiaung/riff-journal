@@ -54,7 +54,8 @@ The app has **zero AWS dependencies** — no AWS SDK, no credentials in the app.
       "tags": ["chords", "fingerpicking"],
       "note": "Working on Em to C transition",
       "bpm": 68,
-      "promptId": "g-c-changes"
+      "promptId": "g-c-changes",
+      "clean": true
     }
   ],
   "streaks": {
@@ -65,22 +66,36 @@ The app has **zero AWS dependencies** — no AWS SDK, no credentials in the app.
 }
 ```
 
-`bpm` (20–300, metronome tempo) and `promptId` (practice-plan exercise) are optional; riffs recorded
+`bpm` (20–300, metronome tempo), `promptId` (practice-plan exercise) and `clean` (your own verdict on
+a practice take) are optional; riffs recorded
 without the practice plan don't have them. **Deploy the API before shipping an app that sends them**:
 an older `POST /api/riffs` keeps only the fields it knows and silently drops these.
 
 ## Practice plan ("back to guitar")
 
-The motivation loop, built for getting back into playing: Home always says what to play today.
-- `shared/practicePlan.ts`: 14 short exercises that repeat in rounds. The plan advances by **days you
-  practised**, not calendar days, so a missed day never skips one. "Another" shows the next one for today.
-- Tempo: each exercise suggests last time's bpm + 4 (capped), or its starting tempo. The Record screen
-  opens ready (exercise + tempo stepper), then a one-bar **count-in** (`app/src/hooks/useMetronome.ts`,
-  click assets in `app/assets/`), with the click kept on during the take unless turned off in Settings.
-- After every save Home shows one line worth saying (`app/src/utils/celebration.ts`): first riff,
-  streak milestones, personal best, weekly goal reached, comeback, and the tempo vs last time.
+A beginner-to-intermediate path, built for getting back into playing: Home always says what to play today.
+- `shared/practicePlan.ts`: 4 levels, 36 exercises. Each practice day has three **steps** (warm-up 2 min,
+  main 5, fun 3). Within a level the least recently practised exercise comes next, and finished main
+  exercises wait for the unfinished ones, so a missed day never skips one. Only earlier days decide
+  today's steps, so practising never reshuffles them. "Something else" swaps one step.
+- `shared/shapes.ts`: chord shapes and scale boxes for the diagrams. `tests/curriculum.test.ts` checks
+  every shape by pitch (right notes, root in the bass, playable fingers) and every exercise's cues.
+- **Cues**: an exercise's `steps` (a chord or notes for N clicks) loop; `cueAt` says what to play now and
+  next. `CueStage` / `ExerciseShapes` draw them with `ChordDiagram` and `Fretboard`.
+- **Play along** (Record screen, `practising` state): click and cues with the microphone off, no time
+  limit, screen kept awake. 30 seconds or more ticks the step for today (`services/practiceLog.ts`,
+  phone only). **Record a take** is the 30-second recording; the streak counts takes only.
+- **Tempo and levels**: after a take you say Clean or Not yet (`clean` on the riff). Clean raises the next
+  tempo by 4 up to the exercise's `target`; otherwise the same tempo again. All but one of a level's main
+  exercises clean at target opens the next level the following day. Settings → Practice can pick a level
+  (`levelChoice`: kept until that level is finished after picking it).
+- The practice screen opens ready (diagrams, tempo stepper), then a one-bar **count-in**
+  (`app/src/hooks/useMetronome.ts`, click assets in `app/assets/`), with the click kept on during a take
+  unless turned off in Settings.
+- After every save Home shows one line worth saying (`app/src/utils/celebration.ts`): first riff, level
+  finished, streak milestones, personal best, weekly goal reached, comeback, and the tempo vs last time.
 - Weekly goal (default 4 days, Settings → Practice): a forgiving target next to the strict streak.
-- The next reminder names the exercise ("Today: G ↔ C changes. …").
+- The next reminder names the day's main exercise ("Today: G ↔ C changes. …").
 - Ids are stored on riffs: keep them stable. Removed exercises still show their tempo, without a name.
 
 ## App Screens
@@ -88,7 +103,7 @@ The motivation loop, built for getting back into playing: Home always says what 
 ### 1. Home Screen
 - Current streak (flame + big number, best streak beside it)
 - **This week**: Monday-first dots for the journal's week (today ringed, recorded days ticked) and the weekly goal (`shared/calendar.ts` `weekProgress`)
-- **Today's practice** card: exercise, how to play it, suggested tempo ("68 bpm · last time 64"), "Practice with count-in"; once done, "Tomorrow: …"
+- **Today's practice**: level and progress, the three steps (tap to jump, ticked when done), and the current exercise written out with its tempo ("68 bpm, up from 64") and "Something else"
 - Stats row: best streak, total riffs, total time played
 - **Practice calendar**: GitHub-style grid of journal days (`shared/calendar.ts`), as many weeks as fit the screen
 - **Then and now**: your newest riff next to the one closest to 30 days earlier (at least 7 days apart, `shared/compare.ts`); tap either side, or "Play then → now" to hear both in a row. Before that exists, a hint card
@@ -98,7 +113,7 @@ The motivation loop, built for getting back into playing: Home always says what 
 
 ### 2. Recording Screen
 - **One tap**: Record on Home opens this screen already recording (no second "ready" tap)
-- **From Today's practice**: opens ready, showing the exercise and a tempo stepper (± 2 bpm); Start → 4-click count-in → recording, beat dots pulsing; the exercise's tag is pre-selected
+- **From Today's practice**: opens ready, showing the exercise, its diagrams and a tempo stepper (± 2 bpm). **Play along** loops the cues without recording; **Record a take** → 4-click count-in → recording with the same cues. Free-time exercises have no click and offer **Done** instead. Review asks "Was that clean?"; the exercise's tag is pre-selected
 - Shows a **30-second countdown** (circular progress ring) and a live waveform
 - Auto-stops at 30 seconds, or user can tap Stop early
 - Too short (< 5 s), mic permission denied or mic busy → an inline message and "Try again" (no alert)
@@ -118,7 +133,7 @@ The motivation loop, built for getting back into playing: Home always says what 
 
 ### 4. Settings Screen
 - **Daily reminder (smart)** — time picker, default 9:00 PM on the journal's clock (Settings names the zone only when the phone is in a different one). Only fires on days you haven't recorded yet, and names the streak at stake ("Your 6-day streak ends at midnight"). Implemented as two months (60 days) of one-off notifications, so reminders continue even if the app isn't opened for weeks, planned by `app/src/utils/reminderPlan.ts` and rebuilt on launch, foreground, every save and every settings change
-- **Practice** — weekly goal (1–7 days) and "Click while recording"
+- **Practice** — level (1–4), weekly goal (1–7 days) and "Click while recording"
 - **Export all data** — downloads `metadata.json`
 - **Journal** — which journal is connected, a reachable/unreachable indicator, and Change journal
 - **About** — version number (from app.json), "Built with Claude Code"
@@ -149,7 +164,7 @@ flags and refs. They are pure (no React Native imports), so they are unit-tested
 
 | Machine | File | States |
 | --- | --- | --- |
-| Record screen | `app/src/state/recordMachine.ts` | starting → (countIn →) recording → stopping → review → saving; idle (ready, or with a notice after a failed or too-short take) |
+| Record screen | `app/src/state/recordMachine.ts` | starting → (countIn →) recording → stopping → review → saving; practising (play along, no microphone); idle (ready, or with a notice after a failed or too-short take) |
 | Riff playback (Timeline, Then vs now) | `app/src/state/playbackMachine.ts` | idle / loading / playing / failed, with a play queue and a `seq` that makes stale async results no-ops |
 | Upload status line | `app/src/state/uploadStatus.ts` | synced / offline / uploading / waiting / rejected (derived, never stored) |
 | Reminder + API status (Settings) | `app/src/state/reminderStatus.ts` | off / checking / on / blocked / unavailable; checking / connected / unreachable |
@@ -285,7 +300,7 @@ A read-only web app for browsing and playing all riffs from any device. Hosted o
 POST /api/auth         → Validates password, sets auth cookie
 GET  /api/metadata     → Fetches metadata.json from S3, returns JSON (version in X-Metadata-ETag header)
 PUT  /api/metadata     → Replaces metadata.json (older app builds and manual fixes; honours If-Match; refuses to drop existing riffs unless ?allowRemovals=true)
-POST /api/riffs        → Appends one riff to metadata.json (server-side merge, S3 conditional write, idempotent by id; optional bpm and promptId)
+POST /api/riffs        → Appends one riff to metadata.json (server-side merge, S3 conditional write, idempotent by id; optional bpm, promptId and clean)
 POST /api/upload       → Accepts multipart audio file, uploads to S3 (riffs/ prefix)
 GET  /api/riff/:key    → Generates S3 presigned URL for a riff audio file
 GET  /api/digest/:key  → Generates S3 presigned URL for a digest audio file
@@ -392,7 +407,8 @@ riff-journal/
 │   ├── streaks.ts              # Streak rules + journal-day helpers used by the app and the API
 │   ├── calendar.ts             # Practice calendar (app Home + web dashboard)
 │   ├── compare.ts              # Then vs now pairing (app Home + web dashboard)
-│   ├── practicePlan.ts         # "Back to guitar" exercises, today's exercise, tempo suggestions
+│   ├── practicePlan.ts         # Levels, exercises and cues, today's session, tempo suggestions
+│   ├── shapes.ts               # Chord shapes and scale boxes for the diagrams
 │   └── fixtures.ts             # Dev-only datasets (web dev server, app dev switch)
 ├── tests/                      # node tests/run.mjs
 ├── CLAUDE.md
