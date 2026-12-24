@@ -18,7 +18,7 @@
     "@react-native-community/netinfo": "11.4.1",
     "date-fns": "^4.1.0",
     "date-fns-tz": "^3.2.0",
-    "expo": "~54.0.33",
+    "expo": "~58.1.5",
     "expo-audio": "~1.1.1",
     "expo-constants": "~18.0.13",
     "expo-file-system": "~19.0.21",
