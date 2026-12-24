@@ -47,6 +47,9 @@ recorded near midnight to the neighbouring day.
 npm run deploy      # builds, then deploys to PAGES_PROJECT from web/.env
 ```
 
+`npm run deploy` only runs from `main` as it is on `origin`: on another branch, with uncommitted
+changes, or before your pull request is merged, it stops and says why.
+
 ### Verify
 
 Visit your Pages URL (e.g., `my-riffs.pages.dev`). You should see the password gate. Enter your password — if it works, you'll see the dashboard.
@@ -120,7 +123,9 @@ the bundle, and prints the APK's SHA-256, version and signing certificate.
 
 1. Raise `version` and `android.versionCode` in `app/app.json` (versionCode must go up, or the
    update won't install over the old one).
-2. `npm run build`, then install `dist/riff-journal.apk` on an emulator: it should open on the
+2. On `main`, after the pull request with the version change is merged: `npm run build` (it refuses
+   anywhere else; `npm run build:test` builds `dist/riff-journal-test.apk` from any branch, to try a
+   change before merging). Then install `dist/riff-journal.apk` on an emulator: it should open on the
    Connect screen, connect, and show no "Data" switch.
 3. `gh release create v<version> dist/riff-journal.apk --title "<version>" --notes-file notes.md`,
    with the APK's SHA-256 and the certificate fingerprint in the notes. The asset name stays

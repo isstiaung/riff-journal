@@ -7,7 +7,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "build": "node scripts/build.mjs"
+    "build": "node scripts/build.mjs",
+    "build:test": "node scripts/build.mjs --test"
   },
   "dependencies": {
     "@expo-google-fonts/atkinson-hyperlegible-next": "^0.4.1",

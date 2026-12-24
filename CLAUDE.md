@@ -254,7 +254,8 @@ npm install
 npx expo run:android     # debug build (connects to app/.env's journal if set)
 
 # Release APK, built locally with Gradle (no Expo account or online build service)
-npm run build            # → app/dist/riff-journal.apk (+ .sha256)
+npm run build            # → app/dist/riff-journal.apk (+ .sha256); main as on origin only
+npm run build:test       # → app/dist/riff-journal-test.apk from any branch, to try before merging
 ```
 
 `android/` is generated (`expo prebuild`, gitignored). Release signing comes from
@@ -327,6 +328,11 @@ cd web/
 npm install
 npm run deploy      # build + deploy to PAGES_PROJECT from web/.env (gitignored; the name is the address)
 ```
+
+`main` only changes through a pull request that passes the check (`.github/workflows/pull-request.yml`:
+unit tests, app typecheck, web build). Deploys and releases are done by hand, and `npm run deploy` and
+`npm run build` refuse to run unless the folder is a clean checkout of `origin/main`
+(`tools/release-guard.mjs`).
 
 ## Project Structure
 
@@ -411,6 +417,7 @@ riff-journal/
 │   ├── shapes.ts               # Chord shapes and scale boxes for the diagrams
 │   └── fixtures.ts             # Dev-only datasets (web dev server, app dev switch)
 ├── tests/                      # node tests/run.mjs
+├── tools/release-guard.mjs     # deploy and release only from main as it is on origin
 ├── CLAUDE.md
 ├── DEPLOY.md
 └── SETUP-INFRA.md

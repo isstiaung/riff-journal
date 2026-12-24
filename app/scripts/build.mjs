@@ -1,5 +1,6 @@
 // Release APK, built on this machine with Gradle. No Expo account or online build service.
-//   npm run build          → app/dist/riff-journal.apk (+ .sha256)
+//   npm run build          → app/dist/riff-journal.apk (+ .sha256), only from main as it is on origin
+//   npm run build:test     → app/dist/riff-journal-test.apk, from any branch, to try before merging
 // Needs: JDK 17+, the Android SDK (ANDROID_HOME) and your signing key in
 // ~/.config/riff-journal/keystore.properties (or RIFF_SIGNING). Without the key the APK comes out
 // unsigned and won't install (plugins/withReleaseSigning.js).
@@ -14,6 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertReleasable } from '../../tools/release-guard.mjs';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fail = (msg) => {
@@ -26,6 +28,12 @@ const run = (cmd, args, opts = {}) => {
   if (r.status !== 0) fail(`${cmd} failed`);
 };
 const capture = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8' });
+
+// A release is built from main only. A test build can come from anywhere, under a name the release
+// steps never use.
+const testBuild = process.argv.includes('--test');
+if (!testBuild) assertReleasable(app, 'npm run build');
+const apkName = testBuild ? 'riff-journal-test.apk' : 'riff-journal.apk';
 
 // 1. Settings: only ANDROID_PACKAGE from app/.env; never a journal address or password.
 const parseEnv = (file) => {
@@ -67,10 +75,10 @@ const apkIn = ['app-release.apk', 'app-release-unsigned.apk'].map((f) => path.jo
 if (!apkIn) fail(`No APK in ${built}`);
 const dist = path.join(app, 'dist');
 fs.mkdirSync(dist, { recursive: true });
-const apk = path.join(dist, 'riff-journal.apk');
+const apk = path.join(dist, apkName);
 fs.copyFileSync(apkIn, apk);
 const sha = crypto.createHash('sha256').update(fs.readFileSync(apk)).digest('hex');
-fs.writeFileSync(`${apk}.sha256`, `${sha}  riff-journal.apk\n`);
+fs.writeFileSync(`${apk}.sha256`, `${sha}  ${apkName}\n`);
 
 // 4. Checks: no journal address or password inside; version; signature.
 const bundle = spawnSync('unzip', ['-p', apk, 'assets/index.android.bundle'], { maxBuffer: 256 * 1024 * 1024 }).stdout;
@@ -85,7 +93,7 @@ console.log(`\n✓ No journal address or password inside (checked ${secrets.leng
 const sdk = process.env.ANDROID_HOME || path.join(os.homedir(), 'Library/Android/sdk');
 const tools = path.join(sdk, 'build-tools');
 const latest = fs.existsSync(tools) ? fs.readdirSync(tools).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).pop() : null;
-console.log('\n✓ Built app/dist/riff-journal.apk');
+console.log(`\n✓ Built app/dist/${apkName}${testBuild ? ' (a test build: not for release)' : ''}`);
 console.log(`  SHA-256 ${sha}`);
 if (latest) {
   const badging = capture(path.join(tools, latest, 'aapt2'), ['dump', 'badging', apk]).stdout || '';

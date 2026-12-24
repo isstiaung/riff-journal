@@ -1,10 +1,12 @@
 // npm run deploy: build, then deploy to your own Cloudflare Pages project.
 // The project's name is also its address (<name>.pages.dev), so it is not kept in the repo:
 // put it in web/.env (gitignored) as PAGES_PROJECT=my-riffs, or set PAGES_PROJECT in the shell.
+// It only deploys main as it is on origin (tools/release-guard.mjs).
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertReleasable } from '../tools/release-guard.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -26,6 +28,8 @@ if (!project) {
   );
   process.exit(1);
 }
+
+assertReleasable(here, 'npm run deploy');
 
 const run = (cmd, args) =>
   execFileSync(cmd, args, { cwd: here, stdio: 'inherit', shell: process.platform === 'win32' });
