@@ -329,8 +329,9 @@ npm install
 npm run deploy      # build + deploy to PAGES_PROJECT from web/.env (gitignored; the name is the address)
 ```
 
-`main` only changes through a pull request that passes the check (`.github/workflows/pull-request.yml`:
-unit tests, app typecheck, web build). Deploys and releases are done by hand, and `npm run deploy` and
+`main` only changes through a pull request that passes both checks (`.github/workflows/pull-request.yml`):
+"Tests, types and web build", and "Android build", an unsigned `npm run build:test` that runs when `app/`,
+`shared/`, `tools/` or the workflow changed. Deploys and releases are done by hand, and `npm run deploy` and
 `npm run build` refuse to run unless the folder is a clean checkout of `origin/main`
 (`tools/release-guard.mjs`).
 

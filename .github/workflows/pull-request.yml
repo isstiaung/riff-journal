@@ -1,6 +1,7 @@
-# Runs the unit tests, the app typecheck and the web build on every pull request.
-# It never builds the APK, releases or deploys: those are done by hand (DEPLOY.md),
-# and no signing key or Cloudflare credentials are on GitHub.
+# On every pull request: the unit tests, the app typecheck and the web build, and an
+# unsigned build of the Android app when anything it is built from has changed.
+# It never signs, releases or deploys: those are done by hand (DEPLOY.md), and no
+# signing key or Cloudflare credentials are on GitHub.
 name: Pull request
 
 on:
@@ -51,3 +52,53 @@ jobs:
       - name: API compiles
         run: npx wrangler pages functions build --outdir "$RUNNER_TEMP/functions"
         working-directory: web
+
+  android:
+    name: Android build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      # The whole history, to compare with the branch the pull request is going into
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # The job always reports, so it can be required. The build itself only runs when the
+      # app, the code it shares with the web, or the build's own tooling has changed.
+      - name: Does this change the app?
+        id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ]; then
+            echo "app=true" >> "$GITHUB_OUTPUT"   # started by hand: always build
+          elif git diff --name-only "$BASE" HEAD | grep -qE '^(app|shared|tools|\.github/workflows)/'; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "app=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing the app is built from has changed: skipping the build."
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changes.outputs.app == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.changes.outputs.app == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install app
+        if: steps.changes.outputs.app == 'true'
+        run: npm ci --no-audit --no-fund --ignore-scripts
+        working-directory: app
+      # The same script as a release, without the signing key: it bundles the app's code and
+      # compiles the native side. One processor type is enough to prove it builds.
+      - name: Build the APK (unsigned)
+        if: steps.changes.outputs.app == 'true'
+        run: npm run build:test
+        working-directory: app
+        env:
+          ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a
+
