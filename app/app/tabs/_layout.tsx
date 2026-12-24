@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import type { ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, FontSize, Fonts } from '../../src/constants/theme';
 
@@ -7,7 +8,7 @@ type IconName = keyof typeof Ionicons.glyphMap;
 
 // Vector icons tint with the tab colour and keep one size, so switching tabs never nudges the bar.
 function tabIcon(name: IconName, focusedName: IconName) {
-  return ({ focused, color }: { focused: boolean; color: string }) => (
+  return ({ focused, color }: { focused: boolean; color: ColorValue }) => (
     <Ionicons name={focused ? focusedName : name} size={24} color={color} />
   );
 }

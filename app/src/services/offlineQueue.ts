@@ -119,7 +119,7 @@ export async function queueRiff(sourceUri: string, riff: Riff): Promise<void> {
   if (!riffsDir.exists) riffsDir.create({ intermediates: true });
 
   const dest = new File(riffsDir, riff.filename);
-  if (!dest.exists) new File(sourceUri).copy(dest);
+  if (!dest.exists) await new File(sourceUri).copy(dest); // async since SDK 56
 
   const upload: PendingUpload = { localUri: dest.uri, s3Key: riff.s3Key, riff: fitRiffToLimits(riff), audioUploaded: false };
   await withLock(async () => {

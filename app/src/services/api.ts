@@ -1,3 +1,4 @@
+import { File } from 'expo-file-system';
 import { getConnection, type Connection } from './connection';
 import type { ConnectProblem } from '../state/connectMachine';
 import { API_TIMEOUT_MS, UPLOAD_TIMEOUT_MS } from '../constants/config';
@@ -27,7 +28,8 @@ async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs =
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    // The session cookie is kept and sent here (authCookie), so the native cookie store stays out of it.
+    return await fetch(url, { credentials: 'omit', ...init, signal: controller.signal });
   } finally {
     clearTimeout(timer);
   }
@@ -145,12 +147,9 @@ export async function addRiffToApi(riff: Riff): Promise<unknown> {
 
 export async function uploadRiff(localUri: string, filename: string): Promise<void> {
   const formData = new FormData();
-  // React Native's FormData accepts a {uri, name, type} object directly
-  formData.append('file', {
-    uri: localUri,
-    name: filename,
-    type: 'audio/mp4',
-  } as any);
+  // The recording goes in as a file object (expo-file-system's File is a Blob). Expo's fetch, the
+  // default since SDK 56, doesn't take React Native's older { uri, name, type } form.
+  formData.append('file', new File(localUri), filename);
 
   await ensureOk(
     await authFetch('/api/upload', { method: 'POST', body: formData }, UPLOAD_TIMEOUT_MS),
