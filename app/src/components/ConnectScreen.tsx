@@ -1,7 +1,9 @@
 // First launch (and after Settings → Change journal): which journal this phone records into.
 // The public APK has no address or password built in, so each person enters their own here.
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  type TextInputInstance,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Button from './Button';
 import { Colors, Fonts, FontSize, Spacing, Type } from '../constants/theme';
@@ -19,7 +21,7 @@ interface Props {
 export default function ConnectScreen({ state, send }: Props) {
   const [address, setAddress] = useState('');
   const [password, setPassword] = useState('');
-  const passwordRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
   const ready = address.trim() !== '' && password !== '';
 
   const edit = (setter: (v: string) => void) => (value: string) => {
