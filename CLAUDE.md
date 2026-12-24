@@ -229,7 +229,7 @@ the bundle. `ANDROID_PACKAGE` (optional) is the only per-copy value `app/app.con
 
 ```json
 {
-  "expo": "~54.x",
+  "expo": "~58.x",
   "expo-audio": "latest",
   "react-native-svg": "latest",
   "@react-native-community/netinfo": "latest",
@@ -245,6 +245,11 @@ the bundle. `ANDROID_PACKAGE` (optional) is the only per-copy value `app/app.con
 ```
 
 No AWS SDK in the app. All S3 operations go through the API.
+
+Expo SDK 58 (React Native 0.88, React 19.3, TypeScript 6). Networking uses Expo's `fetch`, the global
+since SDK 56: uploads attach an `expo-file-system` `File`, and requests use `credentials: 'omit'` because
+`services/api.ts` keeps and sends the session cookie itself. Upgrade one SDK at a time with
+`npx expo install expo@^N --fix`, then a clean `npm install` and `npx expo-doctor`.
 
 ## Build & Run (App)
 
