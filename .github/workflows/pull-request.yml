@@ -1,0 +1,53 @@
+# Runs the unit tests, the app typecheck and the web build on every pull request.
+# It never builds the APK, releases or deploys: those are done by hand (DEPLOY.md),
+# and no signing key or Cloudflare credentials are on GitHub.
+name: Pull request
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to the same pull request replaces the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Tests, types and web build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Actions are pinned to a commit, because a tag can be moved.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            app/package-lock.json
+      # Packages' install scripts don't run: nothing here needs one
+      - name: Install web
+        run: npm ci --no-audit --no-fund --ignore-scripts
+        working-directory: web
+      - name: Install app
+        run: npm ci --no-audit --no-fund --ignore-scripts
+        working-directory: app
+      # The tests are bundled with esbuild from web/node_modules
+      - name: Unit tests
+        run: node tests/run.mjs
+      - name: App typecheck
+        run: npx tsc --noEmit -p .
+        working-directory: app
+      - name: Web build
+        run: npm run build
+        working-directory: web
+      - name: API compiles
+        run: npx wrangler pages functions build --outdir "$RUNNER_TEMP/functions"
+        working-directory: web
