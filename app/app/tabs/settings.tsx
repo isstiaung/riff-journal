@@ -155,7 +155,7 @@ export default function SettingsScreen() {
     try {
       const metadata = await fetchMetadata();
       const exportFile = new File(Paths.cache, 'metadata-export.json');
-      exportFile.write(JSON.stringify(metadata, null, 2));
+      await exportFile.write(JSON.stringify(metadata, null, 2)); // async from SDK 58
       const path = exportFile.uri;
 
       if (await Sharing.isAvailableAsync()) {
