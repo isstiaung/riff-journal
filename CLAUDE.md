@@ -326,6 +326,10 @@ S3_BUCKET_NAME=your-bucket
 TIMEZONE=Asia/Kolkata        # optional; the journal's IANA timezone
 CANONICAL_HOST=riffs.example.com   # optional; every other hostname (pages.dev, previews) redirects here (functions/_middleware.ts)
 ```
+Search engines are asked to stay out: `functions/_middleware.ts` adds `X-Robots-Tag: noindex` to every
+response and each page has a robots `noindex` tag. A journal is private, and a robots.txt `Disallow` would
+stop the pages being fetched, so the `noindex` would never be seen.
+
 `wrangler.toml` holds no personal values: bucket and region are secrets too, so they survive deploys
 without being committed. A missing bucket or an unknown `TIMEZONE` makes the API answer with an error
 that names the setting.
@@ -407,7 +411,7 @@ riff-journal/
 │   │       └── api.js
 │   ├── dev/                    # dev only, never deployed: fixture server, layout-shift harness
 │   ├── functions/              # Cloudflare Pages Functions (API)
-│   │   ├── _middleware.ts      # optional redirect to CANONICAL_HOST (logic in _canonical.ts)
+│   │   ├── _middleware.ts      # optional redirect to CANONICAL_HOST (logic in _canonical.ts), then noindex
 │   │   └── api/
 │   │       ├── _shared.ts
 │   │       ├── auth.ts
