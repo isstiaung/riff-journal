@@ -50,6 +50,12 @@
   },
   "private": true,
   "overrides": {
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "react-native-svg": {
+      "css-select": "^7.0.0"
+    },
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.8"
+    }
   }
 }
