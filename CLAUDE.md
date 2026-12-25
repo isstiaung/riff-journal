@@ -251,6 +251,10 @@ since SDK 56: uploads attach an `expo-file-system` `File`, and requests use `cre
 `services/api.ts` keeps and sends the session cookie itself. Upgrade one SDK at a time with
 `npx expo install expo@^N --fix`, then a clean `npm install` and `npx expo-doctor`.
 
+`overrides` in `app/package.json` pins two packages past advisories their parents haven't caught up with:
+`css-select` under `react-native-svg` (only `react-native-svg/css` uses it, and the app doesn't import that)
+and `minimatch` under `@expo/fingerprint` (a build tool). Drop each once the parent asks for the fixed version itself.
+
 ## Build & Run (App)
 
 ```bash
