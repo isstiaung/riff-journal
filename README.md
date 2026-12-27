@@ -6,6 +6,11 @@ Riff Journal is an Android app and a small web listener for getting back into pl
 it tells you what to practise, counts you in, records a take of up to 30 seconds, and puts today's
 playing next to what you played a month ago so you can hear the difference.
 
+https://github.com/user-attachments/assets/050021fb-87f4-4e04-9d09-c7e28fa1b3da
+
+The app in 36 seconds, without sound: a five-day streak, today's practice picked at 74 bpm, a four-click
+count-in, a 30-second take, and two takes a month apart side by side.
+
 - **A path from beginner to intermediate**: four levels and 36 exercises, from open chords to barre
   chords, blues and fingerpicking. Each day is about ten minutes: a warm-up, a main exercise and
   something fun. A missed day never skips one.
